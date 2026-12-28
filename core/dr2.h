@@ -10,6 +10,7 @@ int dr2_start(u32 ip, char *model, int cap);           /* 1: it answers as such 
 int dr2_ask(int id, const char *param, char *out, int cap);      /* the whole answer as JSON text; 0: none, or rval is not 0 */
 int dr2_status(const char *what, char *out, int cap);  /* 2050: "device", "system", "liveview", "filelist;33": the answer's param */
 int dr2_sub(int on);                                   /* the mode for files (2055) or the usual one (2054). 1: done */
+int dr2_ls(const char *path, char *out, int cap);       /* 1282: a folder's listing, the whole answer as JSON; 0: none */
 int dr2_file(const char *path, char *out, int cap);    /* a small file from the camera, such as /tmp/FL0/list.txt: its length; -1: none */
 void dr2_tick(void);                                   /* often: keeps the session alive, and reads what the camera says by itself */
 int dr2_alive(void);                                   /* 0: the camera has ended the session, or the connection broke */

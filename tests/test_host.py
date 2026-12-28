@@ -215,6 +215,10 @@ def dr2_nat():
     """in the car the unit is behind its modem: .2, the camera's first address, is said with 261 before the list is asked for"""
     s, f, _, log, d = go_dr2("dr2_nat", (0, 0, 3000), client="192.168.42.2")
     assert len(f) == 4 and (261, "192.168.42.2") in d.asked and ids(d).count(1285) == 1, (s, d.asked)
+def dr2_ls():
+    """behind the modem, where port 8787 brings nothing: the list by 1282 (LS), without the mode for files"""
+    s, f, _, log, d = go_dr2("dr2_ls", (0, 0, 3000), ls=True)
+    assert len(f) == 4 and f[0][0] == DR2 + "17_43_21_F.MP4" and 2055 not in ids(d) and 1285 not in ids(d) and d.mode == "main", (f, d.asked)
 def dr2_nat_next():
     """another address: the next one is kept, and the session ends; a new one tries it"""
     s, f, _, log, d = go_dr2("dr2_nat_next", (0, 0, 3000), client="192.168.42.3")
@@ -231,7 +235,7 @@ def dr2_live():
     assert (2049, "preview_rear") in d.asked and (2049, "rtsp;off") in d.asked, d.asked
 
 
-STORIES = [lists, ts, ts_slices, mp4, mp4_front, mounted, no_range, breaks, breaks_mp4, extras, jump_ts, jump_mp4, cannot, live, numbered, numbered_mp4, numbered_live, hasty, hasty_away, stalled, live_h265, hidden, nobody, typed, dr2_list, dr2_play, dr2_alive, dr2_lost, dr2_gone, dr2_nat, dr2_nat_next, dr2_hidden, dr2_live]
+STORIES = [lists, ts, ts_slices, mp4, mp4_front, mounted, no_range, breaks, breaks_mp4, extras, jump_ts, jump_mp4, cannot, live, numbered, numbered_mp4, numbered_live, hasty, hasty_away, stalled, live_h265, hidden, nobody, typed, dr2_list, dr2_play, dr2_alive, dr2_lost, dr2_gone, dr2_nat, dr2_ls, dr2_nat_next, dr2_hidden, dr2_live]
 PORT.update({f.__name__: i for i, f in enumerate(STORIES)})
 
 if __name__ == "__main__":

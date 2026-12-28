@@ -7,7 +7,7 @@
 
 static int sock = -1, data = -1, token, sub, dead, busy;
 static u32 sent_at, asked_at, cam_ip;
-static char in[24 * 1024]; static u32 have;
+static char in[96 * 1024]; static u32 have;
 static char rec[24], why[200], self_[20];
 static int last_id;
 static u32 patience = 8000;                            /* ms for an answer */
@@ -29,7 +29,8 @@ static int allowed(int id, const char *p)              /* what may be sent: noth
 {
   static const char *const SET[] = { "rtsp;on", "rtsp;off", "preview_front", "preview_rear" };
   if (id == 2049) { for (int i = 0; i < 4; i++) if (p && str_eq(p, SET[i])) return 1; return 0; }
-  return id == 257 || id == 258 || id == 261 || id == 1285 || id == 2050 || id == 2051 || id == 2052 || id == 2054 || id == 2055;
+  return id == 257 || id == 258 || id == 261 || id == 1282 || id == 1285 ||      /* 1282: LS, a folder's names */
+          id == 2050 || id == 2051 || id == 2052 || id == 2054 || id == 2055;
 }
 
 static void close_all(void)
@@ -113,7 +114,7 @@ static int send(int id, const char *param, const char *extra)
 
 int dr2_ask(int id, const char *param, char *out, int cap)
 {
-  static char o[8192];
+  static char o[96 * 1024];
   char type[24] = "", t[24];
   if (!allowed(id, param)) { LOGE("[dr2] %d %s is never sent", id, param ? param : ""); return 0; }
   if (param) for (const char *c = param; *c; c++) if (*c == '"' || *c == '\\') return 0;
@@ -195,6 +196,19 @@ int dr2_sub(int on)
   sub = on;
   LOG("[dr2] the mode for %s", on ? "files" : "recording");
   if (!on) { char s[400]; if (dr2_status("system", s, sizeof s)) LOG("[dr2] back: %s", s); asked_at = pl_ticks(); }      /* does it record again? */
+  return 1;
+}
+
+/* 1282 (LS): the names in a folder, as JSON, on the command connection: no file port, no mode for files. Standard on Ambarella cameras; the
+ * phone app does not use it, so whether the DR2 has it is tried */
+int dr2_ls(const char *path, char *out, int cap)
+{
+  if (!dr2_ask(1282, path, out, cap)) return 0;
+  char head[200];
+  int i = 0;
+  for (; out[i] && i < (int)sizeof head - 1; i++) head[i] = out[i];
+  head[i] = 0;
+  LOG("[dr2] LS %s: %s", path, head);
   return 1;
 }
 

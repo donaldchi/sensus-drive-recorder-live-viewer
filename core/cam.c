@@ -310,10 +310,49 @@ static int list_numbered(void)                         /* the camera has one lis
  * which the DR2 does not record (rec_status "stopped", seen in the car): so it goes back to the usual mode at once. Right after 2054 the DR2
  * ends the session; the list stays, and a recording gets a new one */
 static int resting;                                    /* the DR2's session has ended, the list is kept: a new session for the next recording */
+static void add_dr2(const char *p)                     /* one recording, by its path for RTSP: /tmp/SD0/cont_rec/REC_2026_12_28_17_42_21_F.MP4 */
+{
+  if (listed >= MOST || strlen(p) >= sizeof list[0].path) return;
+  pl_lock();
+  entry *x = &list[listed];
+  memset(x, 0, sizeof *x);
+  memcpy(x->path, p, strlen(p) + 1);
+  x->photo = (u8)has(p, ".jp");
+  x->rear = (u8)rear(p);
+  x->dir = (u8)(has(p, "park") ? 2 : has(p, "evt") || has(p, "event") || has(p, "manual") || has(p, "sos") ? 1 : 0);
+  int o = 0;
+  const char *name = p;
+  for (const char *c = p; *c; c++) if (*c == '/') name = c + 1;
+  for (const char *c = name; *c && o < 14; c++) if (*c >= '0' && *c <= '9') x->when[o++] = *c;      /* REC_2026_12_28_17_42_21: 20261228174221 */
+  if (o < 14) x->when[0] = 0; else x->when[14] = 0;
+  listed++;
+  pl_unlock();
+}
+static int ls_dr2(void)                                /* the list by 1282 (LS), without the mode for files: -1: the DR2 has no such command */
+{
+  static char a[96 * 1024], s[2048];
+  int came = 0;
+  if (dr2_ls("/tmp/SD0", s, sizeof s)) LOG("[cam] DR2 /tmp/SD0 has: %s", s);
+  if (!dr2_ls("/tmp/SD0/cont_rec", a, sizeof a)) return -1;
+  const char *l = js_get(a, "listing");
+  for (const char *e = js_first(l); e; e = js_next(e)) {      /* [{"REC_..._F.MP4":"..."}, ...]: the names are the keys */
+    char name[100], p[140];
+    int k = 0;
+    if (!js_is(e, '{')) { if (js_text(e, name, sizeof name) <= 0) continue; }
+    else { const char *c = e + 1; while (*c == ' ') c++; if (*c++ != '"') continue; while (*c && *c != '"' && k < 99) name[k++] = *c++; name[k] = 0; }
+    if (!has(name, ".mp4") && !has(name, ".jpg")) continue;
+    fmt(p, sizeof p, "/tmp/SD0/cont_rec/%s", name);
+    add_dr2(p);
+    came++;
+  }
+  return came;
+}
+
 static int list_dr2(void)
 {
   static char t[96 * 1024], s[400];
   int n, came = 0;
+  if (memcmp(dr2_self(), "192.168.42.", 11) && (came = ls_dr2()) >= 0) return came;      /* behind the car's modem no file comes on port 8787 */
   if (!dr2_sub(1)) return -1;
   if (dr2_status("system", s, sizeof s)) LOG("[cam] DR2 in the mode for files: %s", s);
   if (dr2_status("filelist;33", s, sizeof s)) LOG("[cam] DR2 says %s", s);
@@ -330,20 +369,7 @@ static int list_dr2(void)
     const char *rest = l[1] == ':' && l[2] == '\\' ? l + 3 : l;
     if (fmt(p, sizeof p, "/tmp/SD0/%s", rest) >= (int)sizeof p - 1) continue;
     for (char *c = p; *c; c++) if (*c == '\\') *c = '/';
-    pl_lock();
-    entry *x = &list[listed];
-    memset(x, 0, sizeof *x);
-    memcpy(x->path, p, sizeof p);
-    x->photo = (u8)has(p, ".jp");
-    x->rear = (u8)rear(p);
-    x->dir = (u8)(has(p, "park") ? 2 : has(p, "evt") || has(p, "event") || has(p, "manual") || has(p, "sos") ? 1 : 0);
-    int o = 0;
-    const char *name = p;
-    for (const char *c = p; *c; c++) if (*c == '/') name = c + 1;
-    for (const char *c = name; *c && o < 14; c++) if (*c >= '0' && *c <= '9') x->when[o++] = *c;      /* REC_2026_12_28_17_42_21: 20261228174221 */
-    if (o < 14) x->when[0] = 0; else x->when[14] = 0;
-    listed++;
-    pl_unlock();
+    add_dr2(p);
   }
   return came;
 }

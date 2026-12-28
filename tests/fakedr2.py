@@ -13,11 +13,12 @@ import time
 import fakecam
 
 NAMES = ["REC_2026_12_28_17_42_21_F.MP4", "REC_2026_12_28_17_42_21_R.MP4", "REC_2026_12_28_17_41_21_F.MP4", "REC_2026_12_28_17_43_21_F.MP4"]
-SAFE = {257, 258, 261, 1285, 2049, 2050, 2051, 2052, 2054, 2055}
+SAFE = {257, 258, 261, 1282, 1285, 2049, 2050, 2051, 2052, 2054, 2055}
 
 
 class Dr2:
-    def __init__(self, clip, offset=0, idle=25.0, names=NAMES, client=None):
+    def __init__(self, clip, offset=0, idle=25.0, names=NAMES, client=None, ls=False):
+        self.ls, self.names = ls, names                  # ls: it answers 1282 (LS); unknown to the real one so far
         self.client, self.told = client, None             # client: files only after 261 has said this address (the car's modem, seen from the camera)
         self.asked, self.mode, self.rtsp_on, self.preview, self.shut, self.bad = [], "main", False, "front", False, []
         self.lines = "".join("C:\\cont_rec\\%s\n" % n for n in names).encode()
@@ -96,6 +97,10 @@ class Dr2:
                 elif i in (2054, 2055):
                     self.mode = "sub" if i == 2055 else "main"
                     send({"rval": 0, "msg_id": i, "type": self.mode, "param": 0})
+                elif i == 1282:
+                    if not self.ls: send({"rval": -13, "msg_id": 1282}); continue
+                    if p == "/tmp/SD0": send({"rval": 0, "msg_id": 1282, "listing": [{"cont_rec/": "2026-12-28 17:00:00"}, {"evt_rec/": "2026-12-28 17:00:00"}]}); continue
+                    send({"rval": 0, "msg_id": 1282, "listing": [{n: "2026-12-28 17:42:21"} for n in self.names]})
                 elif i == 1285:
                     for _ in range(50):                  # the connection to 8787 may still be on its way
                         if self.data: break
