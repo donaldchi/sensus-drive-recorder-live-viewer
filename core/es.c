@@ -7,6 +7,7 @@
 int es_w, es_h;
 u32 es_given;
 int (*es_before)(void);
+int (*es_keep)(const u8 *au, u32 n);
 static int kind, need_key, slices, has_key, too_large;
 static u8 *au; static u32 au_n, au_room;
 static u8 sps[256], pps[256], now_sps[256], now_pps[256];
@@ -97,6 +98,11 @@ void es_end(void)
   if (need_key && !key) return;
   if (es_before && !es_before()) return;
   if (key && !settings()) return;
+  if (es_keep) {                                       /* a store (pace.c) takes it, and gives it to the decoder when it is due */
+    need_key = 0;
+    while (!es_keep(au, n)) { if (net_stop && net_stop()) return; pl_sleep(5); }
+    return;
+  }
   if (kind == ES_LIVE && video_room() < 2) { if (!need_key) LOGD("[es] the decoder is behind: on to the next whole picture"); need_key = 1; return; }
   while (kind == ES_FILE && video_room() < 18) { if (net_stop && net_stop()) return; pl_sleep(3); }      /* a few are enough, and a jump is quick then */
   need_key = 0;

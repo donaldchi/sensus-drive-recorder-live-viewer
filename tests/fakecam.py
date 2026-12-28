@@ -161,7 +161,7 @@ class Camera:
                         if last:
                             stamp += 3600; shown_n = stamp // 3600
                             if not getattr(self, "bursty", False): time.sleep(1 / 25)
-                            elif shown_n % 10 == 0: time.sleep(10 / 25)      # ten at once, as through the car's modem
+                            elif shown_n % 25 == 0: time.sleep(1)      # a second at once, as through the car's modem
                         if go.is_set(): return
                     if not units or self.once: return
             except OSError: pass

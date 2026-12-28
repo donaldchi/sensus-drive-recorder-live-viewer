@@ -1,4 +1,5 @@
 #include "http.h"
+#include "pace.h"
 
 int (*volatile net_stop)(void);
 u32 http_patience = 8000;
@@ -7,7 +8,7 @@ int net_recv(int s, void *p, u32 n, u32 ms)
 {
   for (u32 t = pl_ticks(); pl_ticks() - t < ms; ) {
     if (net_stop && net_stop()) return PL_BAD;
-    int r = pl_recv(s, p, n, 100);
+    int r = pl_recv(s, p, n, pace_on ? 10 : 100);      /* with a store, pictures go out between */
     if (r != PL_LATER) return r;
   }
   return PL_BAD;

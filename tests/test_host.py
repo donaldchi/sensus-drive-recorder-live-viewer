@@ -26,7 +26,7 @@ PORT = {}
 
 def build():
     os.makedirs(OUT, exist_ok=True)
-    src = [os.path.join(ROOT, "core", f + ".c") for f in "util json http es rtsp clip dr2 cam".split()]
+    src = [os.path.join(ROOT, "core", f + ".c") for f in "util json http es rtsp clip pace dr2 cam".split()]
     cc = os.environ.get("CC", "clang")
     subprocess.run([cc, "-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-fshort-wchar", *([] if cc == "gcc" else ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]), "-o", OUT + "/host", HERE + "/pl_pc.c", *src, "-lpthread"], check=True)
 
@@ -199,11 +199,11 @@ def dr2_play():
     assert len(b) >= len(a) - 3 and set(b) <= set(a), (len(a), len(b))
     assert "RTSP TEARDOWN" in d.cam.asked and d.mode == "main", (d.cam.asked, d.asked[-5:])
 def dr2_bursty():
-    """pictures that come ten at a time go out one by one, at their times, none left out"""
+    """pictures that come a second at a time go out one by one, at an even pace, none left out"""
     s, _, out, log, d = go_dr2("dr2_bursty", (0, 0, 2000), (CLIP, 0, 16000), bursty=True)
     times = [int(x) for x in re.findall(r"^picture (\d+)", log, re.M)]
     gaps = [b - a for a, b in zip(times[10:], times[11:])]
-    assert s[1]["state"] == ENDED and len(times) >= 199 and max(gaps) < 90, (s[1], len(times), sorted(gaps)[-5:])
+    assert s[1]["state"] == ENDED and len(times) >= 199 and max(gaps) < 90 and log.count("ran dry") <= 1, (s[1], len(times), sorted(gaps)[-5:], re.findall(r".*pace.*", log))
 def dr2_play_sub():
     """a DR2 that gives recordings only in the mode for files: refused once in the usual mode, then played in that one"""
     s, _, out, log, d = go_dr2("dr2_play_sub", (0, 0, 2000), (CLIP, 0, 16000), (CLIP, 2, 16000), play_in_sub=True)
