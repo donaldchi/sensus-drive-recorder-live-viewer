@@ -1,19 +1,24 @@
-/* live.c - see live.h */
+/* live.c - see live.h. If the processor falls behind the camera, pictures are left out up to the next key picture (an IRAP: H.265's other
+ * pictures need those before them), so that what is shown stays near the camera's present. */
 #include "live.h"
 #include "es.h"
 #include "pl.h"
+#include "rtsp.h"
 #include "video.h"
 #include "hevc.h"
 
+#define BEHIND 800                                     /* ms behind the camera's own time: from there on, on to the next key picture */
+
 volatile u32 live_pictures;
 static u8 *au; static u32 au_n, au_room;
-static int open_, started, failed;
-static struct { u32 n, ms, most, bad; } took;
+static int open_, started, key, skipping, timed;
+static u32 base_tick, base_stamp;
+static struct { u32 n, ms, most, bad, left_out, behind_most; } took;
 
 int live_start(void)
 {
   live_stop();
-  au_n = 0; started = failed = 0; live_pictures = 0; memset(&took, 0, sizeof took);
+  au_n = 0; started = key = skipping = timed = 0; live_pictures = 0; memset(&took, 0, sizeof took);
   open_ = hevc_open();
   if (!open_) LOGE("[live] the H.265 decoder cannot be opened");
   return open_;
@@ -22,6 +27,8 @@ int live_start(void)
 void live_nal(const u8 *p, u32 n)
 {
   if (!open_ || n < 2) return;
+  int type = p[0] >> 1 & 63;
+  if (type >= 16 && type <= 21) key = 1;               /* IRAP: a picture that needs none before it */
   if (au_n + n + 4 + HEVC_PADDING > au_room) {
     u32 room = (au_n + n + 4 + HEVC_PADDING) * 2 + 65536;
     if (room > (4u << 20)) { au_n = 0; return; }       /* nothing of the DR2 is that large: a broken stream */
@@ -36,10 +43,32 @@ void live_nal(const u8 *p, u32 n)
   au_n += n + 4;
 }
 
+/* how far behind the camera this access unit is, in ms, by its RTP time (90 kHz) against this unit's clock */
+static int behind(u32 now)
+{
+  u32 stamp = rtsp_stamp;
+  if (!timed) { timed = 1; base_tick = now; base_stamp = stamp; return 0; }
+  int late = (int)(now - base_tick) - (int)((stamp - base_stamp) / 90);
+  if (late < -500 || late > 60000) { base_tick = now; base_stamp = stamp; return 0; }      /* the camera was late, or its times jumped */
+  return late;
+}
+
 void live_end(void)
 {
   hevc_picture pic;
+  int was_key = key;
+  key = 0;
   if (!open_ || !au_n) return;
+  u32 now = pl_ticks();
+  int late = behind(now);
+  if ((u32)(late > 0 ? late : 0) > took.behind_most) took.behind_most = (u32)late;
+  if (skipping && !was_key) { au_n = 0; took.left_out++; return; }
+  if (skipping) { skipping = 0; base_tick = now; base_stamp = rtsp_stamp; LOG("[live] a key picture: on from here"); }
+  else if (late > BEHIND && !was_key) {
+    skipping = 1; au_n = 0; took.left_out++;
+    LOG("[live] %d ms behind the camera: pictures are left out up to the next key picture", late);
+    return;
+  }
   memset(au + au_n, 0, HEVC_PADDING);
   u32 t = pl_ticks();
   int r = hevc_decode(au, (int)au_n, &pic);
@@ -52,7 +81,8 @@ void live_end(void)
   live_pictures++; es_given++;
   took.n++; took.ms += t; if (t > took.most) took.most = t;
   if (took.n == 150) {
-    LOG("[live] decoding takes %u ms on average, %u at most; %u broken; memory %u kB at most", took.ms / took.n, took.most, took.bad, hevc_most / 1024);
+    LOG("[live] decoding takes %u ms on average, %u at most; %u left out, %u broken; at most %u ms behind; memory %u kB at most",
+        took.ms / took.n, took.most, took.left_out, took.bad, took.behind_most, hevc_most / 1024);
     memset(&took, 0, sizeof took);
   }
 }

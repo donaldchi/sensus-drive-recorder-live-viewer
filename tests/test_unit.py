@@ -616,6 +616,8 @@ def dr2():
     drawn.clear(); press(2, 0)
     check("live: H.265, decoded on the processor and drawn", until(state(3), 30000) and until(lambda: drawn.get("n", 0) > 10, 40000), (status(), drawn.get("n"), the_log()[-1500:]))
     check("in its own size", "pictures of 640x360, decoded on the processor" in the_log() and drawn.get(0x1909, (640, 360))[:2] == (640, 360), re.findall(r".*live.*", the_log())[:3])
+    n = drawn.get("n", 0)      # the emulator decodes slower than the camera sends: it falls behind, and catches up at a key picture
+    check("behind the camera: on from the next key picture, and drawn on", until(lambda: "a key picture: on from here" in the_log(), 60000) and until(lambda: drawn.get("n", 0) > n + 10, 20000), re.findall(r".*\[live\].*", the_log())[-4:])
     press(4, 0); check("live stopped: the camera sends no more", until(state(1), 5000) and not d.rtsp_on, d.asked[-6:])
     check("nothing else was sent", not d.bad, d.bad)
     check("no error in the log", "ERROR" not in the_log(), re.findall(r".*ERROR.*", the_log()))
