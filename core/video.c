@@ -462,13 +462,15 @@ void video_soft_stop(void) { if (!work) return; lock_in(&lk); newest = showing =
 static u8 *still; static u32 still_room; static int still_w, still_h, still_fresh;
 void video_keep_still(void)
 {
-  if (!work) return;
+  if (!work) { LOGE("[video] no still: nothing started"); return; }
   lock_in(&lk);
   int from = newest;
   u32 n = from >= 0 ? (u32)(pic_w * pic_h * 3 / 2) : 0;
   if (n && n > still_room) { u8 *p = ihu_alloc(n); if (p) { if (still) ihu_free(still); still = p; still_room = n; } }
-  if (n && n <= still_room) { copy_fast(still, picture[from], n); still_w = pic_w; still_h = pic_h; still_fresh = 1; }
+  int kept = n && n <= still_room;
+  if (kept) { copy_fast(still, picture[from], n); still_w = pic_w; still_h = pic_h; still_fresh = 1; }
   lock_out(&lk);
+  if (kept) LOG("[video] still kept: %dx%d", still_w, still_h); else LOGE("[video] no still: picture %d, %u bytes, room %u", from, n, still_room);
 }
 void video_drop_still(void) { if (!work) return; lock_in(&lk); still_w = 0; lock_out(&lk); }
 const u8 *video_take_still(const u8 **uv, int *w, int *h, int *fresh)

@@ -53,7 +53,7 @@ int screen_start(void)
 }
 
 void screen_place(int x, int y, int w, int h) { pw = 0; px = x; py = y; ph = h; pw = w; }
-void screen_pip(int x, int y, int w, int h) { qw = 0; qx = x; qy = y; qh = h; qw = w; }
+void screen_pip(int x, int y, int w, int h) { qw = 0; qx = x; qy = y; qh = h; qw = w; LOG("[screen] small window at %d,%d %dx%d", x, y, w, h); }
 
 static const char vertex_text[] =
   "attribute highp vec2 p; varying highp vec2 v;"
@@ -182,6 +182,7 @@ void screen_draw(void)
       still_w = tw; still_h = th;
       glViewport(sx, view[3] - sy - sh, sw, sh);
       glDrawArrays(TRIANGLE_STRIP, 0, 4);
+      if (news2) LOG("[screen] the still drawn: %dx%d at %d,%d %dx%d, OpenGL error %u", tw, th, sx, sy, sw, sh, glGetError());
     }
     if (first) LOG("[screen] first picture drawn at %d,%d %dx%d, window %dx%d, OpenGL error %u", x, y, w, h, view[2], view[3], glGetError());
   }

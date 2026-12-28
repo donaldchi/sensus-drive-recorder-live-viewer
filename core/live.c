@@ -13,12 +13,13 @@ volatile u32 live_pictures;
 static u8 *au; static u32 au_n, au_room;
 static int open_, started, key, skipping, timed;
 static u32 base_tick, base_stamp;
-static struct { u32 n, ms, most, bad, left_out, behind_most; } took;
+static struct { u32 n, ms, most, bad, left_out, behind_most, gaps, gap_most, key_ms; } took;
+static u32 last_shown, gaps_told;
 
 int live_start(void)
 {
   live_stop();
-  au_n = 0; started = key = skipping = timed = 0; live_pictures = 0; memset(&took, 0, sizeof took);
+  au_n = 0; started = key = skipping = timed = 0; live_pictures = 0; memset(&took, 0, sizeof took); last_shown = 0; gaps_told = 0;
   open_ = hevc_open();
   if (!open_) LOGE("[live] the H.265 decoder cannot be opened");
   return open_;
@@ -79,10 +80,17 @@ void live_end(void)
   if (!started) { started = 1; video_soft_start(pic.w, pic.h); LOG("[live] pictures of %dx%d, decoded on the processor", pic.w, pic.h); }
   video_soft(pic.y, pic.u, pic.v, pic.y_row, pic.uv_row, pic.w, pic.h);
   live_pictures++; es_given++;
+  u32 done = pl_ticks(), gap = last_shown ? done - last_shown : 0;
+  last_shown = done;
+  if (was_key && t > took.key_ms) took.key_ms = t;
+  if (gap > 100) {                                     /* a stop that can be seen: what came before it */
+    took.gaps++; if (gap > took.gap_most) took.gap_most = gap;
+    if (gaps_told++ < 12) LOG("[live] a gap of %u ms before picture %u: decoding %u ms%s, %d ms behind", gap, live_pictures, t, was_key ? " (key)" : "", late);
+  }
   took.n++; took.ms += t; if (t > took.most) took.most = t;
   if (took.n == 150) {
-    LOG("[live] decoding takes %u ms on average, %u at most; %u left out, %u broken; at most %u ms behind; memory %u kB at most",
-        took.ms / took.n, took.most, took.left_out, took.bad, took.behind_most, hevc_most / 1024);
+    LOG("[live] decoding takes %u ms on average, %u at most, key %u; %u left out, %u broken; at most %u ms behind; %u gaps, %u ms at most; memory %u kB at most",
+        took.ms / took.n, took.most, took.key_ms, took.left_out, took.bad, took.behind_most, took.gaps, took.gap_most, hevc_most / 1024);
     memset(&took, 0, sizeof took);
   }
 }

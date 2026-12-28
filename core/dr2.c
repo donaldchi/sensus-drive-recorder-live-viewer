@@ -264,7 +264,7 @@ void dr2_tick(void)
   if (!dead && live_ && pl_ticks() - live_at >= 1000) { live_at = pl_ticks(); send(2050, "liveview", 0); }
   if (!dead && pl_ticks() - sent_at >= 5000) send(2051, 0, 0);      /* "still here", answered or not: as the phone app does */
   busy = 0;
-  if (!dead && !sub && pl_ticks() - asked_at >= 15000) { asked_at = pl_ticks(); char s[400]; dr2_status("system", s, sizeof s); }
+  if (!dead && !sub && !live_ && pl_ticks() - asked_at >= 15000) { asked_at = pl_ticks(); char s[400]; dr2_status("system", s, sizeof s); }
 }
 
 void dr2_end(void)
