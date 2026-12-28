@@ -328,24 +328,48 @@ static void add_dr2(const char *p)                     /* one recording, by its 
   listed++;
   pl_unlock();
 }
-static int ls_dr2(void)                                /* the list by 1282 (LS), without the mode for files: -1: the DR2 has no such command */
+static int key_of(const char *e, char *name, int cap)  /* LS gives [{"name":"date"}, ...] or ["name", ...] */
 {
-  static char a[96 * 1024], s[2048];
+  int k = 0;
+  if (!js_is(e, '{')) return js_text(e, name, cap) > 0;
+  const char *c = e + 1;
+  while (*c == ' ') c++;
+  if (*c++ != '"') return 0;
+  while (*c && *c != '"' && k < cap - 1) name[k++] = *c++;
+  name[k] = 0;
+  return k > 0;
+}
+static int ls_folder(const char *dir)                  /* its recordings into the list: how many; -1: no answer */
+{
+  static char a[96 * 1024];
+  char path[60], name[100], p[160];
   int came = 0;
-  if (dr2_ls("/tmp/SD0", s, sizeof s)) LOG("[cam] DR2 /tmp/SD0 has: %s", s);
-  if (!dr2_ls("/tmp/SD0/cont_rec", a, sizeof a)) return -1;
-  const char *l = js_get(a, "listing");
-  for (const char *e = js_first(l); e; e = js_next(e)) {      /* [{"REC_..._F.MP4":"..."}, ...]: the names are the keys */
-    char name[100], p[140];
-    int k = 0;
-    if (!js_is(e, '{')) { if (js_text(e, name, sizeof name) <= 0) continue; }
-    else { const char *c = e + 1; while (*c == ' ') c++; if (*c++ != '"') continue; while (*c && *c != '"' && k < 99) name[k++] = *c++; name[k] = 0; }
-    if (!has(name, ".mp4") && !has(name, ".jpg")) continue;
-    fmt(p, sizeof p, "/tmp/SD0/cont_rec/%s", name);
+  fmt(path, sizeof path, "/tmp/SD0/%s", dir);
+  if (!dr2_ls(path, a, sizeof a)) return -1;
+  for (const char *e = js_first(js_get(a, "listing")); e; e = js_next(e)) {
+    if (!key_of(e, name, sizeof name) || (!has(name, ".mp4") && !has(name, ".jpg"))) continue;
+    fmt(p, sizeof p, "%s/%s", path, name);
     add_dr2(p);
     came++;
   }
+  LOG("[cam] DR2 %s: %d", dir, came);
   return came;
+}
+static int ls_dr2(void)                                /* the list by 1282 (LS), without the mode for files: -1: the DR2 has no such command */
+{
+  static char s[8192];
+  char dirs[8][40], name[100];
+  int n = 0, came = 0, any = 0;
+  if (dr2_ls("/tmp/SD0", s, sizeof s))                 /* every folder whose name says recordings: cont_rec, and those of events and parking */
+    for (const char *e = js_first(js_get(s, "listing")); e && n < 8; e = js_next(e)) {
+      if (!key_of(e, name, sizeof name)) continue;
+      int k = (int)strlen(name);
+      if (k && name[k - 1] == '/') name[--k] = 0;
+      if (k && k < 40 && !has(name, ".") && (has(name, "rec") || has(name, "evt") || has(name, "event") || has(name, "park"))) memcpy(dirs[n++], name, (u32)k + 1);
+    }
+  if (!n) { memcpy(dirs[0], "cont_rec", 9); n = 1; }
+  for (int i = 0; i < n; i++) { int c = ls_folder(dirs[i]); if (c >= 0) { any = 1; came += c; } }
+  return any ? came : -1;
 }
 
 static int list_dr2(void)
@@ -474,10 +498,24 @@ static void play_dr2(const char *path)
     if (!dr2_start(where, m, sizeof m)) { say(CAM_FAILED, "ドラレコにつなげませんでした。\n理由：%s", dr2_why()[0] ? dr2_why() : "不明"); return; }
     resting = 0;
   }
-  if (!dr2_sub(1)) { say(CAM_FAILED, "ドラレコが再生の準備に応じませんでした。\n理由：%s", dr2_why()[0] ? dr2_why() : "不明"); return; }
-  es_before = clip_time;
-  int r = rtsp_run(where, url);
-  es_before = 0;
+  /* the DR2 does not record in the mode for files: first without it. If it gives no recording so, the mode for files, and that is kept in mind */
+  static int needs_sub;
+  int r = RTSP_NONE;
+  es_given = 0;                                        /* of this recording only */
+  if (!needs_sub) {
+    es_before = clip_time;
+    r = rtsp_run(where, url);
+    es_before = 0;
+    LOG("[cam] DR2: a recording in the usual mode: %d, %u pictures", r, es_given);
+    if ((r == RTSP_REFUSED || r == RTSP_NONE) && !es_given) needs_sub = 1;
+  }
+  if (needs_sub && !es_given && wishes == served && shown) {
+    if (!dr2_alive()) { char m[60]; if (!dr2_start(where, m, sizeof m)) { say(CAM_FAILED, "ドラレコにつなげませんでした。\n理由：%s", dr2_why()[0] ? dr2_why() : "不明"); return; } }
+    if (!dr2_sub(1)) { say(CAM_FAILED, "ドラレコが再生の準備に応じませんでした。\n理由：%s", dr2_why()[0] ? dr2_why() : "不明"); return; }
+    es_before = clip_time;
+    r = rtsp_run(where, url);
+    es_before = 0;
+  }
   if (dr2_alive()) dr2_sub(0);                         /* it records again at once */
   if (wishes != served || !shown) return;
   if (video_failed) say(CAM_FAILED, "この録画（%d x %d）は車のデコーダーで再生できません。", es_w, es_h);

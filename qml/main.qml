@@ -16,7 +16,7 @@ Item {
     property string files: "[]"                   // cam_files: [path, "20261228101500", kB, photo, rear], the newest first
     property string logs: ""                      // the last lines of the log (log_recent in core/log.c)
     property bool showLog: false
-    property string appVersion: "0.1.7"
+    property string appVersion: "0.1.8"
     signal fullScreenAsked()
     signal command(int what, int value)           // DO_... in core/cam.h; 20 and 21: the picture's place
 

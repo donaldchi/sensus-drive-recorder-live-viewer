@@ -198,6 +198,11 @@ def dr2_play():
     assert s[1]["state"] == ENDED and s[1]["pos"] >= 7 and s[2]["state"] == READY, s
     assert len(b) >= len(a) - 3 and set(b) <= set(a), (len(a), len(b))
     assert "RTSP TEARDOWN" in d.cam.asked and d.mode == "main", (d.cam.asked, d.asked[-5:])
+def dr2_play_sub():
+    """a DR2 that gives recordings only in the mode for files: refused once in the usual mode, then played in that one"""
+    s, _, out, log, d = go_dr2("dr2_play_sub", (0, 0, 2000), (CLIP, 0, 16000), (CLIP, 2, 16000), play_in_sub=True)
+    assert s[1]["state"] == ENDED and s[2]["state"] == ENDED and d.mode == "main", (s, d.asked[-8:])
+    assert d.cam.asked.count("RTSP DESCRIBE") == 3, d.cam.asked                       # the second goes there at once
 def dr2_alive():
     """the camera would end the session after 7 quiet seconds (the real one: 25): the app keeps it alive"""
     s, _, _, _, d = go_dr2("dr2_alive", (0, 0, 2000), (0, 0, 14000), idle=7)
@@ -219,6 +224,9 @@ def dr2_ls():
     """behind the modem, where port 8787 brings nothing: the list by 1282 (LS), without the mode for files"""
     s, f, _, log, d = go_dr2("dr2_ls", (0, 0, 3000), ls=True)
     assert len(f) == 4 and f[0][0] == DR2 + "17_43_21_F.MP4" and 2055 not in ids(d) and 1285 not in ids(d) and d.mode == "main", (f, d.asked)
+    assert "DR2 evt_rec: 1" in log, log[-2000:]
+    s, f, _, log, d = go_dr2("dr2_ls", (0, 0, 3000), (FOLDER, 1, 500), ls=True)
+    assert [x[0] for x in f] == ["/tmp/SD0/evt_rec/EVT_2026_12_28_17_40_00_F.MP4"], f
 def dr2_nat_next():
     """another address: the next one is kept, and the session ends; a new one tries it"""
     s, f, _, log, d = go_dr2("dr2_nat_next", (0, 0, 3000), client="192.168.42.3")
@@ -235,7 +243,7 @@ def dr2_live():
     assert (2049, "preview_rear") in d.asked and (2049, "rtsp;off") in d.asked, d.asked
 
 
-STORIES = [lists, ts, ts_slices, mp4, mp4_front, mounted, no_range, breaks, breaks_mp4, extras, jump_ts, jump_mp4, cannot, live, numbered, numbered_mp4, numbered_live, hasty, hasty_away, stalled, live_h265, hidden, nobody, typed, dr2_list, dr2_play, dr2_alive, dr2_lost, dr2_gone, dr2_nat, dr2_ls, dr2_nat_next, dr2_hidden, dr2_live]
+STORIES = [lists, ts, ts_slices, mp4, mp4_front, mounted, no_range, breaks, breaks_mp4, extras, jump_ts, jump_mp4, cannot, live, numbered, numbered_mp4, numbered_live, hasty, hasty_away, stalled, live_h265, hidden, nobody, typed, dr2_list, dr2_play, dr2_play_sub, dr2_alive, dr2_lost, dr2_gone, dr2_nat, dr2_ls, dr2_nat_next, dr2_hidden, dr2_live]
 PORT.update({f.__name__: i for i, f in enumerate(STORIES)})
 
 if __name__ == "__main__":

@@ -171,6 +171,8 @@ class Camera:
                 q, _, b = b.partition(b"\r\n\r\n")
                 q = q.decode(); what = q.split()[0]; n = re.search(r"CSeq: (\d+)", q).group(1); more = body = ""
                 self.asked.append("RTSP " + what)
+                if what == "DESCRIBE" and getattr(self, "refuse", None) and self.refuse():
+                    s.sendall(b"RTSP/1.0 404 Not Found\r\nCSeq: %s\r\n\r\n" % n.encode()); continue
                 if what == "DESCRIBE":
                     if not self.entered and self.style != "numbered": s.sendall(b"RTSP/1.0 503 Service Unavailable\r\nCSeq: %s\r\n\r\n" % n.encode()); continue
                     body = "v=0\r\nm=audio 0 RTP/AVP 97\r\na=control:trackID=1\r\nm=video 0 RTP/AVP 98\r\na=rtpmap:98 %s/90000\r\n" % self.codec
