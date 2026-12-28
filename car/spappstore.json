@@ -6,17 +6,27 @@
     {
       "id": "0x000000C7",
       "name": "DR2 Viewer",
-      "version": "0.1.10",
-      "versionCode": 11,
+      "version": "0.1.11",
+      "versionCode": 12,
       "summary": "ボルボ純正ドラレコ DR2 の録画を Sensus で見る（試作）。先に車の Wi-Fi をドラレコ（Volvo_…）につないでください。",
       "author": "donaldchi",
-      "url": "packages/0x000000C7-0.1.10.zip",
-      "size": 84144,
-      "sha256": "7e9a265285b8b4f3eb7073acec7ed9a25f5ff3000fec39eb7bddd4c077e43e4e",
+      "url": "packages/0x000000C7-0.1.11.zip",
+      "size": 84202,
+      "sha256": "1cd67892630d74e58deec482dccb451c7010d3246e06a384c182fc980139375a",
       "ihu": [
         "3.2"
       ],
       "versions": [
+        {
+          "version": "0.1.10",
+          "versionCode": 11,
+          "url": "packages/0x000000C7-0.1.10.zip",
+          "size": 84144,
+          "sha256": "7e9a265285b8b4f3eb7073acec7ed9a25f5ff3000fec39eb7bddd4c077e43e4e",
+          "ihu": [
+            "3.2"
+          ]
+        },
         {
           "version": "0.1.9",
           "versionCode": 10,
