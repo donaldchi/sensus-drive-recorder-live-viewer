@@ -26,7 +26,8 @@ static const char *const FOLDERS[] = { "loop", "emr", "park", "event" };
 volatile u32 cam_files_new;
 
 /* how things stand */
-static volatile int state, lenses, lens, shown = 1, other_kind, numbered, dr2;      /* dr2: Volvo's DR2, see dr2.h */
+static volatile int state, lenses, lens, shown = 1, other_kind, numbered, dr2;
+static volatile int live_on, lens_asked, still_lens = -1;      /* the DR2 live: the lens it is asked to show; the lens of the small window's still */      /* dr2: Volvo's DR2, see dr2.h */
 static volatile u32 where;                             /* the camera's address; 0: not found */
 static u32 saved;                                      /* the one that the user typed */
 static char note[600], model[60];                      /* note: Japanese, 3 bytes a letter */
@@ -35,7 +36,21 @@ static char live[2][160]; static int lives;
 /* what is wanted: a new wish ends what is being done */
 static struct { int what, value; } wish;
 static volatile u32 wishes; static u32 served;
-static int stop(void) { if (dr2) dr2_tick(); if (pace_on) pace_service(); return wishes != served || !shown; }      /* asked often: the DR2's session is kept alive here */
+static void other_lens(void)                          /* while the DR2 is live: the stream stays, the camera is told which lens to send */
+{
+  int to = lens_asked;
+  if (to == lens) return;
+  video_keep_still(); still_lens = lens;
+  dr2_ask(2049, to ? "preview_rear" : "preview_front", 0, 0);
+  LOG("[cam] DR2 live: now the %s lens", to ? "rear" : "front");
+  lens = to;
+}
+static int stop(void)
+{
+  if (dr2) { dr2_tick(); if (live_on && lens_asked != lens) other_lens(); }
+  if (pace_on) pace_service();
+  return wishes != served || !shown;
+}      /* asked often: the DR2's session is kept alive here */
 
 static void say(int s, const char *f, ...)
 {
@@ -52,6 +67,7 @@ void cam_do(int what, int v)
   if (what == DO_PAUSE) { clip_pause = v; return; }
   if (what == DO_JUMP && state == CAM_CLIP) { clip_jump = v < 0 ? 0 : v; return; }
   if (what == DO_JUMP) return;
+  if (what == DO_LIVE && dr2 && live_on) { lens_asked = v & 1; return; }      /* the other lens: no new stream */
   if (what == DO_SHOWN) { if (shown != v) LOG("[cam] the app is %s", v ? "on the screen" : "not on the screen"); shown = v; return; }
   pl_lock(); wish.what = what; wish.value = v; wishes++; pl_unlock();
 }
@@ -465,9 +481,10 @@ static void watch(void)
     dr2_ask(2049, asked_lens ? "preview_rear" : "preview_front", 0, 0);
     dr2_ask(2049, "rtsp;on", 0, 0);
     if (!live_start()) { dr2_ask(2049, "rtsp;off", 0, 0); say(CAM_FAILED, "ライブ映像の解読を始められません（メモリ不足）。"); return; }
-    dr2_live(1); rtsp_hevc_ok = 1; es_given = 0;
+    dr2_live(1); rtsp_hevc_ok = 1; es_given = 0; lens = lens_asked = asked_lens; live_on = 1;
     int r = rtsp_run(where, live[0]);
-    rtsp_hevc_ok = 0; dr2_live(0);
+    rtsp_hevc_ok = 0; dr2_live(0); live_on = 0; still_lens = -1; video_drop_still();
+    asked_lens = lens;
     u32 shown_n = live_pictures;
     live_stop();
     if (dr2_alive()) { dr2_ask(2049, "rtsp;off", 0, 0); if (asked_lens) dr2_ask(2049, "preview_front", 0, 0); }
@@ -672,7 +689,7 @@ int cam_status(char *o, int cap)
   s = state == CAM_OPENING && rtsp_playing && es_given ? CAM_LIVE : state;
   n = fmt(o, cap, "{\"state\":%d,\"numbered\":%d,\"dr2\":%d,\"rec\":\"%s\",\"ip\":\"", s, numbered, dr2, dr2 ? dr2_rec() : "");
   if (where) n += fmt(o + n, cap - n, "%u.%u.%u.%u", where >> 24, where >> 16 & 255, where >> 8 & 255, where & 255);
-  n += fmt(o + n, cap - n, "\",\"lenses\":%d,\"lens\":%d,\"folder\":%d,\"more\":%d,\"begun\":%d,\"paused\":%d,\"pos\":%d,\"len\":%d,\"w\":%d,\"h\":%d,\"model\":", lenses, lens, folder, more, clip_begun, clip_pause, clip_pos / 1000, clip_len / 1000, es_w, es_h);
+  n += fmt(o + n, cap - n, "\",\"lenses\":%d,\"lens\":%d,\"still\":%d,\"folder\":%d,\"more\":%d,\"begun\":%d,\"paused\":%d,\"pos\":%d,\"len\":%d,\"w\":%d,\"h\":%d,\"model\":", lenses, lens, still_lens, folder, more, clip_begun, clip_pause, clip_pos / 1000, clip_len / 1000, es_w, es_h);
   n += quoted(o + n, cap - n, model);
   n += fmt(o + n, cap - n, ",\"note\":");
   n += quoted(o + n, cap - n, note);

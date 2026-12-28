@@ -68,6 +68,9 @@ int live_start(void) { live_on = 1; live_any = 0; live_pictures = 0; fprintf(std
 void live_nal(const u8 *p, u32 n) { static const u8 code[4] = { 0, 0, 0, 1 }; if (!live_on) return; fwrite(code, 1, 4, out); fwrite(p, 1, n, out); live_any = 1; }
 void live_end(void) { if (live_on && live_any) { live_any = 0; live_pictures++; es_given++; fprintf(stderr, "picture %u\n", pl_ticks()); } }
 void live_stop(void) { live_on = 0; }
+int stills;
+void video_keep_still(void) { stills++; fprintf(stderr, "still kept\n"); }
+void video_drop_still(void) { }
 void video_push(const u8 *p, u32 n, u32 ts, int config) { (void)ts; if (!on) fprintf(stderr, "ERROR a picture without a start\n"); fwrite(p, 1, n, out); if (!config) fprintf(stderr, "picture %u\n", pl_ticks()); }
 
 int main(int argc, char **argv)

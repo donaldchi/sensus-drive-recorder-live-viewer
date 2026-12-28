@@ -169,6 +169,8 @@ public:
     /* 1 to 10 are the camera's (cam.h). Where the picture goes, in two halves: 20: x and y, 21: width and height, 16 bits each */
     if (what == 20) at = v;
     else if (what == 21) { screen_place(at >> 16, at & 0xFFFF, v >> 16, v & 0xFFFF); view->quickWindow()->update(); }
+    else if (what == 22) at2 = v;                      /* 22, 23: the same for the small window of the other lens */
+    else if (what == 23) { screen_pip(at2 >> 16, at2 & 0xFFFF, v >> 16, v & 0xFFFF); view->quickWindow()->update(); }
     else { LOG("[view] command %d, %d", what, v); cam_do(what, v); }
   }
 
@@ -287,7 +289,7 @@ private:
   int described;                                       /* the tile: 0 to be given, 1 name and picture, 2 empty */
   unsigned beats, seen;
   int coming = 0;                                      /* 1: the signal of a new picture is on its way to onPicture */
-  int at = 0;                                          /* see onCommand */
+  int at = 0; int at2 = 0;                                          /* see onCommand */
   unsigned listed = ~0u;
   SystemUI_LayoutInfo last;
 };

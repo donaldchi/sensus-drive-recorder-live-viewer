@@ -618,6 +618,9 @@ def dr2():
     check("in its own size", "pictures of 640x360, decoded on the processor" in the_log() and drawn.get(0x1909, (640, 360))[:2] == (640, 360), re.findall(r".*live.*", the_log())[:3])
     n = drawn.get("n", 0)      # the emulator decodes slower than the camera sends: it falls behind, and catches up at a key picture
     check("behind the camera: on from the next key picture, and drawn on", until(lambda: "a key picture: on from here" in the_log(), 60000) and until(lambda: drawn.get("n", 0) > n + 10, 20000), re.findall(r".*\[live\].*", the_log())[-4:])
+    press(22, 486 << 16 | 573); press(23, 256 << 16 | 144); press(2, 1)      # the rear large, the front small: the same stream
+    check("the other lens: a still of the front, drawn small", until(lambda: status().get("lens") == 1 and status().get("still") == 0, 8000) and until(lambda: drawn.get("at") == (486, 1024 - 573 - 144, 256, 144), 20000), (status(), drawn.get("at"), d.asked[-4:]))
+    check("and the camera was told, without a new stream", (2049, "preview_rear") in d.asked and d.cam.sessions == 2, (d.asked[-6:], d.cam.sessions))      # one for the recording before, one for live
     press(4, 0); check("live stopped: the camera sends no more", until(state(1), 5000) and not d.rtsp_on, d.asked[-6:])
     check("nothing else was sent", not d.bad, d.bad)
     check("no error in the log", "ERROR" not in the_log(), re.findall(r".*ERROR.*", the_log()))

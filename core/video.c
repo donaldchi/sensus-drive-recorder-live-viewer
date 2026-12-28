@@ -458,6 +458,29 @@ void video_soft_start(int w, int h)                    /* the screen's shader is
 }
 void video_soft_stop(void) { if (!work) return; lock_in(&lk); newest = showing = looking = -1; lock_out(&lk); }
 
+/* the still: the newest picture, kept when the live picture goes over to the other lens, for the small window (screen_pip) */
+static u8 *still; static u32 still_room; static int still_w, still_h, still_fresh;
+void video_keep_still(void)
+{
+  if (!work) return;
+  lock_in(&lk);
+  int from = newest;
+  u32 n = from >= 0 ? (u32)(pic_w * pic_h * 3 / 2) : 0;
+  if (n && n > still_room) { u8 *p = ihu_alloc(n); if (p) { if (still) ihu_free(still); still = p; still_room = n; } }
+  if (n && n <= still_room) { copy_fast(still, picture[from], n); still_w = pic_w; still_h = pic_h; still_fresh = 1; }
+  lock_out(&lk);
+}
+void video_drop_still(void) { if (!work) return; lock_in(&lk); still_w = 0; lock_out(&lk); }
+const u8 *video_take_still(const u8 **uv, int *w, int *h, int *fresh)
+{
+  const u8 *r = 0;
+  if (!work) return 0;
+  lock_in(&lk);
+  if (still && still_w > 0) { r = still; *w = still_w; *h = still_h; *uv = still + still_w * still_h; *fresh = still_fresh; still_fresh = 0; }
+  lock_out(&lk);
+  return r;
+}
+
 void video_start(int w, int h, int x, int y, int cw, int ch)
 {
   threads();

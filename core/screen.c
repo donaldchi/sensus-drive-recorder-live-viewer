@@ -38,6 +38,8 @@ static unsigned program[2];                            /* for the colours of sma
 enum { SETS = 3 };
 static struct { unsigned y, c; int w, h; } set[SETS];  /* a picture each */
 static int in_set;                                     /* where the newest picture is */
+static unsigned still_y, still_c; static int still_w, still_h;      /* the small window's picture */
+static volatile int qx, qy, qw, qh;
 volatile unsigned screen_drawn;
 
 int screen_start(void)
@@ -51,6 +53,7 @@ int screen_start(void)
 }
 
 void screen_place(int x, int y, int w, int h) { pw = 0; px = x; py = y; ph = h; pw = w; }
+void screen_pip(int x, int y, int w, int h) { qw = 0; qx = x; qy = y; qh = h; qw = w; }
 
 static const char vertex_text[] =
   "attribute highp vec2 p; varying highp vec2 v;"
@@ -98,10 +101,11 @@ static int make(int large)
 static int set_up(void)
 {
   if (!make(0) || !make(1)) return -1;
-  for (int i = 0; i < SETS * 2; i++) {
+  for (int i = 0; i < SETS * 2 + 2; i++) {
     unsigned t;
     glGenTextures(1, &t);
-    if (i & 1) set[i / 2].c = t; else set[i / 2].y = t;
+    if (i >= SETS * 2) { if (i & 1) still_c = t; else still_y = t; }
+    else if (i & 1) set[i / 2].c = t; else set[i / 2].y = t;
     glBindTexture(TEXTURE_2D, t);
     glTexParameteri(TEXTURE_2D, MIN, LINEAR);
     glTexParameteri(TEXTURE_2D, MAG, LINEAR);
@@ -161,6 +165,24 @@ void screen_draw(void)
     glVertexAttribPointer(0, 2, FLOAT, 0, 0, corners);
     glDrawArrays(TRIANGLE_STRIP, 0, 4);
     if (fresh) { screen_drawn++; video_drawn(); }
+    int sx = qx, sy = qy, sw = qw, sh = qh, tw = 0, th = 0, sfresh = 0;
+    const u8 *suv = 0, *sl = sw > 0 && sh > 0 ? video_take_still(&suv, &tw, &th, &sfresh) : 0;
+    if (sl) {                                          /* the small window: the other lens, as it was */
+      int news2 = tw != still_w || th != still_h;
+      if (tw * sh > th * sw) { int all = sh; sh = (int)((u32)(sw * th) / (u32)tw); sy += (all - sh) / 2; }
+      else { int all = sw; sw = (int)((u32)(sh * tw) / (u32)th); sx += (all - sw) / 2; }
+      glActiveTexture(TEXTURE0 + 1);
+      glBindTexture(TEXTURE_2D, still_c);
+      if (news2) glTexImage2D(TEXTURE_2D, 0, LUMINANCE_ALPHA, tw / 2, th / 2, 0, LUMINANCE_ALPHA, UNSIGNED_BYTE, suv);
+      else if (sfresh) glTexSubImage2D(TEXTURE_2D, 0, 0, 0, tw / 2, th / 2, LUMINANCE_ALPHA, UNSIGNED_BYTE, suv);
+      glActiveTexture(TEXTURE0);
+      glBindTexture(TEXTURE_2D, still_y);
+      if (news2) glTexImage2D(TEXTURE_2D, 0, LUMINANCE, tw, th, 0, LUMINANCE, UNSIGNED_BYTE, sl);
+      else if (sfresh) glTexSubImage2D(TEXTURE_2D, 0, 0, 0, tw, th, LUMINANCE, UNSIGNED_BYTE, sl);
+      still_w = tw; still_h = th;
+      glViewport(sx, view[3] - sy - sh, sw, sh);
+      glDrawArrays(TRIANGLE_STRIP, 0, 4);
+    }
     if (first) LOG("[screen] first picture drawn at %d,%d %dx%d, window %dx%d, OpenGL error %u", x, y, w, h, view[2], view[3], glGetError());
   }
 

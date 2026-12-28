@@ -30,6 +30,9 @@ void video_stop(void);                                 /* the picture goes too *
 void video_soft_start(int w, int h);
 void video_soft(const u8 *y, const u8 *u, const u8 *v, int y_row, int uv_row, int w, int h);
 void video_soft_stop(void);
+void video_keep_still(void);                           /* the newest picture is kept, for the small window */
+void video_drop_still(void);
+const u8 *video_take_still(const u8 **uv, int *w, int *h, int *fresh);      /* drawing thread only */
 /* the newest picture: planes of w x h bytes and w/2 x h/2 pairs; 0: none. Drawing thread only; it stays valid until the next call */
 const u8 *video_take(const u8 **uv, int *w, int *h, int *fresh);
 void video_drawn(void);
@@ -39,6 +42,7 @@ extern volatile unsigned screen_drawn;
 int screen_start(void);                                /* 0: OpenGL ES cannot be had */
 void screen_place(int x, int y, int w, int h);         /* the picture goes into the middle of this, as large as it fits; w 0: nowhere */
 void screen_draw(void);                                /* on the drawing thread, with Qt's context: draws over what Qt has drawn */
+void screen_pip(int x, int y, int w, int h);           /* the small window with the still (video_keep_still); w 0: none */
 #ifdef __cplusplus
 }
 #endif
