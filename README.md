@@ -57,4 +57,4 @@ python tests/test_hevc.py [clip]   # H.265 デコーダーを ARM エミュレ�
 
 ## ライセンス
 
-GPL-2.0（`LICENSE`）。`third_party/ffmpeg` は FFmpeg 7.1.6 の H.265 デコーダーのファイル（無改変、LGPL 2.1 以降）。`ihu/` は PolyForm Noncommercial 1.0.0 と MIT です（`ihu/LICENSE.md`、`ihu/openihu/LICENSE`）。詳しくは `NOTICE.txt`。
+GPL-2.0（`LICENSE`）。`third_party/ffmpeg` は FFmpeg 7.1.6 の H.265 デコーダーのファイル（無改変、LGPL 2.1 以降）。`ihu/` は PolyForm Noncommercial 1.0.0 と MIT です（`ihu/LICENSE.md`、`ihu/openihu/LICENSE`）。ただし `ihu/hevc` はこのアプリのために書いたもので、GPL-2.0 です。詳しくは `NOTICE.txt`。
