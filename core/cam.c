@@ -27,7 +27,7 @@ volatile u32 cam_files_new;
 
 /* how things stand */
 static volatile int state, lenses, lens, shown = 1, other_kind, numbered, dr2;
-static volatile int live_on, lens_asked, still_lens = -1;      /* the DR2 live: the lens it is asked to show; the lens of the small window's still */      /* dr2: Volvo's DR2, see dr2.h */
+static volatile int live_on, lens_asked, still_lens = -1, first_other; static u32 first_since;      /* the DR2 live: the lens it is asked to show; the lens of the small window's still */      /* dr2: Volvo's DR2, see dr2.h */
 static volatile u32 where;                             /* the camera's address; 0: not found */
 static u32 saved;                                      /* the one that the user typed */
 static char note[600], model[60];                      /* note: Japanese, 3 bytes a letter */
@@ -45,9 +45,22 @@ static void other_lens(void)                          /* while the DR2 is live: 
   LOG("[cam] DR2 live: now the %s lens", to ? "rear" : "front");
   lens = to;
 }
+static void first_done(void)                         /* the other lens was seen (or not): over to the one that is wanted */
+{
+  first_other = 0;
+  if (live_kept) still_lens = lens;
+  else LOG("[cam] DR2 live: no picture of the other lens came");
+  lens = lens_asked;
+  dr2_ask(2049, lens ? "preview_rear" : "preview_front", 0, 0);
+  live_show_at = pl_ticks() + 300;                     /* pictures of the other lens may still be on their way */
+}
 static int stop(void)
 {
-  if (dr2) { dr2_tick(); if (live_on && lens_asked != lens) other_lens(); }
+  if (dr2) {
+    dr2_tick();
+    if (live_on && first_other && (live_kept || pl_ticks() - first_since > 5000)) first_done();
+    else if (live_on && !first_other && live_hide != 1 && lens_asked != lens) other_lens();
+  }
   if (pace_on) pace_service();
   return wishes != served || !shown;
 }      /* asked often: the DR2's session is kept alive here */
@@ -478,16 +491,21 @@ static void watch(void)
       resting = 0;
     }
     dr2_sub(0);
-    dr2_ask(2049, asked_lens ? "preview_rear" : "preview_front", 0, 0);
+    first_other = lenses > 1;                           /* the small window has the other lens from the start */
+    live_hide = first_other ? 2 : 0; live_kept = 0; live_show_at = 0; first_since = pl_ticks();
+    dr2_ask(2049, asked_lens ^ first_other ? "preview_rear" : "preview_front", 0, 0);
     dr2_ask(2049, "rtsp;on", 0, 0);
     if (!live_start()) { dr2_ask(2049, "rtsp;off", 0, 0); say(CAM_FAILED, "ライブ映像の解読を始められません（メモリ不足）。"); return; }
-    dr2_live(1); rtsp_hevc_ok = 1; es_given = 0; lens = lens_asked = asked_lens; live_on = 1;
+    dr2_live(1); rtsp_hevc_ok = 1; es_given = 0; lens = asked_lens ^ first_other; lens_asked = asked_lens; live_on = 1;
     int r = rtsp_run(where, live[0]);
     rtsp_hevc_ok = 0; dr2_live(0); live_on = 0; still_lens = -1; video_drop_still();
+    int cam_rear = lens;                               /* the lens that the camera sends now */
+    if (first_other) { first_other = 0; lens = lens_asked; }
+    live_hide = 0;
     asked_lens = lens;
     u32 shown_n = live_pictures;
     live_stop();
-    if (dr2_alive()) { dr2_ask(2049, "rtsp;off", 0, 0); if (asked_lens) dr2_ask(2049, "preview_front", 0, 0); }
+    if (dr2_alive()) { dr2_ask(2049, "rtsp;off", 0, 0); if (cam_rear) dr2_ask(2049, "preview_front", 0, 0); }
     LOG("[cam] DR2 live ended: %d, %u pictures", r, shown_n);
     if (wishes != served || !shown) return;
     say(CAM_FAILED, r == RTSP_CODEC ? "ライブ映像は %s で届き、このアプリでは解読できません。" : shown_n ? "ライブ映像が途切れました。" : "ライブ映像が届きません。", rtsp_codec);
@@ -689,7 +707,7 @@ int cam_status(char *o, int cap)
   s = state == CAM_OPENING && rtsp_playing && es_given ? CAM_LIVE : state;
   n = fmt(o, cap, "{\"state\":%d,\"numbered\":%d,\"dr2\":%d,\"rec\":\"%s\",\"ip\":\"", s, numbered, dr2, dr2 ? dr2_rec() : "");
   if (where) n += fmt(o + n, cap - n, "%u.%u.%u.%u", where >> 24, where >> 16 & 255, where >> 8 & 255, where & 255);
-  n += fmt(o + n, cap - n, "\",\"lenses\":%d,\"lens\":%d,\"still\":%d,\"folder\":%d,\"more\":%d,\"begun\":%d,\"paused\":%d,\"pos\":%d,\"len\":%d,\"w\":%d,\"h\":%d,\"model\":", lenses, lens, still_lens, folder, more, clip_begun, clip_pause, clip_pos / 1000, clip_len / 1000, es_w, es_h);
+  n += fmt(o + n, cap - n, "\",\"lenses\":%d,\"lens\":%d,\"still\":%d,\"folder\":%d,\"more\":%d,\"begun\":%d,\"paused\":%d,\"pos\":%d,\"len\":%d,\"w\":%d,\"h\":%d,\"model\":", lenses, first_other ? lens_asked : lens, still_lens, folder, more, clip_begun, clip_pause, clip_pos / 1000, clip_len / 1000, es_w, es_h);
   n += quoted(o + n, cap - n, model);
   n += fmt(o + n, cap - n, ",\"note\":");
   n += quoted(o + n, cap - n, note);

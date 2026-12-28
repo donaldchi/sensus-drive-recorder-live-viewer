@@ -10,6 +10,8 @@
 #define BEHIND 800                                     /* ms behind the camera's own time: from there on, on to the next key picture */
 
 volatile u32 live_pictures;
+volatile int live_hide, live_kept;
+volatile u32 live_show_at;
 static u8 *au; static u32 au_n, au_room;
 static int open_, started, key, skipping, timed;
 static u32 base_tick, base_stamp;
@@ -78,6 +80,13 @@ void live_end(void)
   if (r < 0) { if (took.bad++ < 3) LOG("[live] an access unit could not be decoded: %d", r); return; }
   if (r != 1) return;
   if (!started) { started = 1; video_soft_start(pic.w, pic.h); LOG("[live] pictures of %dx%d, decoded on the processor", pic.w, pic.h); }
+  if (live_hide == 2) { video_soft_still(pic.y, pic.u, pic.v, pic.y_row, pic.uv_row, pic.w, pic.h); live_kept = 1; live_hide = 1; return; }
+  if (live_hide == 1) {
+    u32 now2 = pl_ticks();
+    if (!live_show_at || (int)(now2 - live_show_at) < 0 || (!was_key && now2 - live_show_at < 3000)) return;
+    live_hide = 0; last_shown = 0;
+    LOG("[live] shown from here (%s)", was_key ? "a key picture" : "none came");
+  }
   video_soft(pic.y, pic.u, pic.v, pic.y_row, pic.uv_row, pic.w, pic.h);
   live_pictures++; es_given++;
   u32 done = pl_ticks(), gap = last_shown ? done - last_shown : 0;

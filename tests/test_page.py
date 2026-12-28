@@ -25,7 +25,7 @@ STATUS = dict(state=1, ip="", lenses=2, lens=0, still=-1, folder=0, more=0, begu
 FILES = [["sd//Video/2026122810%02d00_%s.TS" % (59 - i // 2, "RF"[i % 2]), "2026122810%02d00" % (59 - i // 2), 45951, 0, 1 - i % 2] for i in range(20)] + [["sd//Photo/x.JPG", "", 200, 1, 0]]
 
 
-def status(**k): STATUS.update(k); root.setProperty("status", json.dumps(STATUS)); app.processEvents()
+def status(**k): STATUS.update(k); root.setProperty("status", json.dumps(STATUS)); root.setProperty("pos", STATUS.get("pos", 0)); app.processEvents()      # the place: on its own, as view/shell.cpp does
 def place(state):
     for k, v in zip(("safeX", "safeY", "safeWidth", "safeHeight", "freeY", "layoutState"), {3: (8, 320, 748, 576, 499, 3), 4: (10, 56, 748, 856, 56, 4)}[state]): root.setProperty(k, v)
     app.processEvents()

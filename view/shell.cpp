@@ -169,6 +169,7 @@ public:
     /* 1 to 10 are the camera's (cam.h). Where the picture goes, in two halves: 20: x and y, 21: width and height, 16 bits each */
     if (what == 20) at = v;
     else if (what == 21) { screen_place(at >> 16, at & 0xFFFF, v >> 16, v & 0xFFFF); view->quickWindow()->update(); }
+    else if (what == 24) log_open = v;                 /* the log is open on the page */
     else if (what == 22) at2 = v;                      /* 22, 23: the same for the small window of the other lens */
     else if (what == 23) { screen_pip(at2 >> 16, at2 & 0xFFFF, v >> 16, v & 0xFFFF); view->quickWindow()->update(); }
     else { LOG("[view] command %d, %d", what, v); cam_do(what, v); }
@@ -234,6 +235,7 @@ protected:
 
 private:
   /* five times a second: how things stand, if that has changed */
+  int shown_pos = -1, log_open = 0;
   void onBeat()
   {
     static char now[2000], told[2000], list[192 * 1024];
@@ -241,8 +243,19 @@ private:
     if (beats++ % 4 || !root()) return;
     if (listed != cam_files_new) { listed = cam_files_new; cam_files(list, sizeof list); text("files", list); }
     static char recent[4096], shown_recent[4096];      /* the last lines of the log, for the page's "ログ": no USB stick in the car */
-    if (beats % 20 == 1) { log_recent(recent, sizeof recent); if (!same(recent, shown_recent)) { memcpy(shown_recent, recent, sizeof recent); text("logs", recent); } }
+    if (log_open) { log_recent(recent, sizeof recent); if (!same(recent, shown_recent)) { memcpy(shown_recent, recent, sizeof recent); text("logs", recent); } }
     cam_status(now, sizeof now);
+    /* the place in a recording changes every second: on its own, as a number, so that the whole page is not worked out again for it. While
+     * Qt does that the picture is not drawn, which was seen as a short stop now and then */
+    char *at = now;
+    while (*at && !(at[0] == '"' && at[1] == 'p' && at[2] == 'o' && at[3] == 's' && at[4] == '"' && at[5] == ':')) at++;
+    if (!*at) at = 0;
+    if (at) {
+      int pos = 0; char *d = at + 6;
+      while (*d >= '0' && *d <= '9') pos = pos * 10 + (*d++ - '0');
+      if (pos != shown_pos) { shown_pos = pos; set("pos", pos); }
+      char *z = at + 6; if (*z >= '0' && *z <= '9') { *z++ = '0'; while ((*z++ = *d++)) ; }
+    }
     if (same(now, told)) return;
     memcpy(told, now, sizeof told);
     text("status", now);

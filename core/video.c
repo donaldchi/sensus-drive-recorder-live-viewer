@@ -472,6 +472,27 @@ void video_keep_still(void)
   lock_out(&lk);
   if (kept) LOG("[video] still kept: %dx%d", still_w, still_h); else LOGE("[video] no still: picture %d, %u bytes, room %u", from, n, still_room);
 }
+void video_soft_still(const u8 *y, const u8 *u, const u8 *v, int y_row, int uv_row, int w, int h)      /* a picture that is not shown: the still */
+{
+  w &= ~7; h &= ~1;
+  u32 n = (u32)(w * h * 3 / 2);
+  if (!work || w <= 0 || h <= 0) return;
+  lock_in(&lk);
+  still_w = 0;                                         /* not drawn while it is filled */
+  if (n > still_room) { u8 *p = ihu_alloc(n); if (p) { if (still) ihu_free(still); still = p; still_room = n; } }
+  int room = n <= still_room;
+  lock_out(&lk);
+  if (!room) { LOGE("[video] no memory for the still"); return; }
+  u8 *o = still;
+  for (int i = 0; i < h; i++, o += w) copy_fast(o, y + i * y_row, (u32)w);
+  for (int i = 0; i < h / 2; i++) {
+    const u8 *a = u + i * uv_row, *b = v + i * uv_row;
+    u8 *p = o + i * w;
+    for (int k = 0; k < w / 2; k++) { p[2 * k] = a[k]; p[2 * k + 1] = b[k]; }
+  }
+  lock_in(&lk); still_w = w; still_h = h; still_fresh = 1; lock_out(&lk);
+  LOG("[video] still of the other lens: %dx%d", w, h);
+}
 void video_drop_still(void) { if (!work) return; lock_in(&lk); still_w = 0; lock_out(&lk); }
 const u8 *video_take_still(const u8 **uv, int *w, int *h, int *fresh)
 {

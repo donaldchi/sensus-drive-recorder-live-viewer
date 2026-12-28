@@ -532,7 +532,7 @@ def start(**camera):
 
 
 press = lambda what, value: emit("command(int,int)", what, value)
-status = lambda: json.loads(props.get("status", "{}"))
+status = lambda: dict(json.loads(props.get("status", "{}")), **({"pos": props["pos"]} if "pos" in props else {}))      # the place in a recording comes on its own (view/shell.cpp)
 state = lambda *s: lambda: status().get("state") in s
 names_ = lambda: [f[0].split("/")[-1] for f in json.loads(props.get("files", "[]"))]
 def box(x, y, w, h): press(20, x << 16 | y); press(21, w << 16 | h)

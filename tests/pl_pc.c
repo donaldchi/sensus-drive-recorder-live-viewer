@@ -66,7 +66,15 @@ volatile u32 live_pictures;
 static int live_on, live_any;
 int live_start(void) { live_on = 1; live_any = 0; live_pictures = 0; fprintf(stderr, "live: started\n"); return 1; }
 void live_nal(const u8 *p, u32 n) { static const u8 code[4] = { 0, 0, 0, 1 }; if (!live_on) return; fwrite(code, 1, 4, out); fwrite(p, 1, n, out); live_any = 1; }
-void live_end(void) { if (live_on && live_any) { live_any = 0; live_pictures++; es_given++; fprintf(stderr, "picture %u\n", pl_ticks()); } }
+volatile int live_hide, live_kept; volatile u32 live_show_at;      /* as live.c: the first picture is of the other lens, for the still */
+void live_end(void)
+{
+  if (!live_on || !live_any) return;
+  live_any = 0;
+  if (live_hide == 2) { live_hide = 1; live_kept = 1; fprintf(stderr, "still of the other lens\n"); return; }
+  if (live_hide == 1) { if (!live_show_at || (int)(pl_ticks() - live_show_at) < 0) return; live_hide = 0; }
+  live_pictures++; es_given++; fprintf(stderr, "picture %u\n", pl_ticks());
+}
 void live_stop(void) { live_on = 0; }
 int stills;
 void video_keep_still(void) { stills++; fprintf(stderr, "still kept\n"); }

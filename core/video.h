@@ -32,6 +32,7 @@ void video_soft(const u8 *y, const u8 *u, const u8 *v, int y_row, int uv_row, in
 void video_soft_stop(void);
 void video_keep_still(void);                           /* the newest picture is kept, for the small window */
 void video_drop_still(void);
+void video_soft_still(const u8 *y, const u8 *u, const u8 *v, int y_row, int uv_row, int w, int h);      /* straight into the still */
 const u8 *video_take_still(const u8 **uv, int *w, int *h, int *fresh);      /* drawing thread only */
 /* the newest picture: planes of w x h bytes and w/2 x h/2 pairs; 0: none. Drawing thread only; it stays valid until the next call */
 const u8 *video_take(const u8 **uv, int *w, int *h, int *fresh);

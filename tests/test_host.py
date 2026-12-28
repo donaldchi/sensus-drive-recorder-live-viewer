@@ -247,7 +247,7 @@ def dr2_live():
     """the live picture is H.265: its units reach live.c whole, and are those that were sent; back to the front lens afterwards"""
     s, _, out, log, d = go_dr2("dr2_live", (0, 0, 2000), (LIVE, 1, 3000), (LIVE, 0, 1500), (STOP, 0, 800), live=clips.TO + "/live.hevc")
     a, b = frames(clips.TO + "/live.hevc"), frames(out)
-    assert s[1]["state"] == IS_LIVE and s[1]["lens"] == 1 and s[1]["still"] == -1, s[1]
+    assert s[1]["state"] == IS_LIVE and s[1]["lens"] == 1 and s[1]["still"] == 0 and "still of the other lens" in log, s[1]      # the front seen first, for the small window
     assert s[2]["state"] == IS_LIVE and s[2]["lens"] == 0 and s[2]["still"] == 1 and "still kept" in log, s[2]      # the other lens: the same stream, a still of the rear
     assert s[3]["state"] == READY and s[3]["still"] == -1 and not d.rtsp_on and d.preview == "front" and d.cam.sessions == 1, (s, d.cam.sessions, d.asked)
     assert (2049, "preview_rear") in d.asked and (2049, "rtsp;off") in d.asked and (2050, "liveview") in d.asked, d.asked

@@ -18,7 +18,9 @@ Item {
     property string files: "[]"                   // cam_files: [path, "20261228101500", kB, photo, rear], the newest first
     property string logs: ""                      // the last lines of the log (log_recent in core/log.c)
     property bool showLog: false
-    property string appVersion: "0.2.3"
+    onShowLogChanged: command(24, showLog ? 1 : 0)
+    property int pos: 0                           // the place in the recording, in s (on its own: see view/shell.cpp)
+    property string appVersion: "0.2.4"
     signal fullScreenAsked()
     signal command(int what, int value)           // DO_... in core/cam.h; 20 to 23: where pictures go
 
@@ -283,26 +285,26 @@ Item {
             Item {
                 visible: plane.watching === 2
                 y: 76 + 421 + 44; width: parent.width; height: 110
-                property real at: grip.pressed ? Math.max(0, Math.min(1, grip.mouseX / grip.width)) : plane.cam.len > 0 ? Math.min(1, plane.cam.pos / plane.cam.len) : 0
+                property real at: grip.pressed ? Math.max(0, Math.min(1, grip.mouseX / grip.width)) : plane.cam.len > 0 ? Math.min(1, plane.pos / plane.cam.len) : 0
                 id: bar
                 Rectangle { x: 40; y: 40; width: parent.width - 80; height: 6; radius: 3; color: plane.line }
                 Rectangle { x: 40; y: 40; width: (parent.width - 80) * bar.at; height: 6; radius: 3; color: plane.blue }
                 Rectangle { x: 40 + (parent.width - 80) * bar.at - 14; y: 29; width: 28; height: 28; radius: 14; color: plane.ink; visible: plane.cam.len > 0 }
                 MouseArea { id: grip; objectName: "grip"; x: 40; width: parent.width - 80; height: 90; enabled: plane.cam.len > 0 && plane.state_ === 4 && !plane.cam.dr2; onReleased: plane.command(6, Math.round(bar.at * plane.cam.len * 1000)) }
-                Text { renderType: Text.NativeRendering; x: 40; y: 66; color: plane.quiet; font.pixelSize: 24; text: (plane.cam.dr2 ? "再生 " : "") + plane.clock(grip.pressed ? Math.round(bar.at * plane.cam.len) : plane.cam.pos || 0) }
+                Text { renderType: Text.NativeRendering; x: 40; y: 66; color: plane.quiet; font.pixelSize: 24; text: (plane.cam.dr2 ? "再生 " : "") + plane.clock(grip.pressed ? Math.round(bar.at * plane.cam.len) : plane.pos || 0) }
                 Text { renderType: Text.NativeRendering; anchors.right: parent.right; anchors.rightMargin: 40; y: 66; color: plane.quiet; font.pixelSize: 24; text: plane.cam.len > 0 ? plane.clock(plane.cam.len) : "" }
             }
             Row {
                 visible: plane.watching > 1
                 anchors.horizontalCenter: parent.horizontalCenter; y: 76 + 421 + 170; spacing: 14
                 Btn { objectName: "older"; width: 170; height: 84; can: plane.chosen + 1 < plane.list.length; text: "前の録画"; onTapped: plane.open(plane.chosen + 1) }
-                Btn { visible: plane.watching === 2 && !plane.cam.dr2; width: 100; height: 84; can: plane.state_ === 4 && plane.cam.len > 0; text: "-10"; onTapped: plane.command(6, Math.max(0, plane.cam.pos - 10) * 1000) }
+                Btn { visible: plane.watching === 2 && !plane.cam.dr2; width: 100; height: 84; can: plane.state_ === 4 && plane.cam.len > 0; text: "-10"; onTapped: plane.command(6, Math.max(0, plane.pos - 10) * 1000) }
                 Btn {
                     objectName: "pause"; visible: plane.watching === 2 && (!plane.cam.dr2 || plane.state_ > 4); width: 160; height: 84; on: true
                     text: plane.state_ > 4 ? "もう一度" : plane.cam.paused ? "再生" : "一時停止"
                     onTapped: if (plane.state_ > 4) plane.open(plane.chosen); else plane.command(5, plane.cam.paused ? 0 : 1)
                 }
-                Btn { visible: plane.watching === 2 && !plane.cam.dr2; width: 100; height: 84; can: plane.state_ === 4 && plane.cam.len > 0; text: "+10"; onTapped: plane.command(6, (plane.cam.pos + 10) * 1000) }
+                Btn { visible: plane.watching === 2 && !plane.cam.dr2; width: 100; height: 84; can: plane.state_ === 4 && plane.cam.len > 0; text: "+10"; onTapped: plane.command(6, (plane.pos + 10) * 1000) }
                 Btn { objectName: "newer"; width: 170; height: 84; can: plane.chosen > 0; text: "次の録画"; onTapped: plane.open(plane.chosen - 1) }
             }
         }
