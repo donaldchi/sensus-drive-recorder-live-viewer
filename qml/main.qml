@@ -14,6 +14,9 @@ Item {
     property int layoutState: 0                   // 2: closed on the home screen, 3: open there, 4: full view
     property string status: "{}"                  // cam_status in core/cam.c
     property string files: "[]"                   // cam_files: [path, "20261228101500", kB, photo, rear], the newest first
+    property string logs: ""                      // the last lines of the log (log_recent in core/log.c)
+    property bool showLog: false
+    property string appVersion: "0.1.3"
     signal fullScreenAsked()
     signal command(int what, int value)           // DO_... in core/cam.h; 20 and 21: the picture's place
 
@@ -68,7 +71,7 @@ Item {
             visible: !plane.full
             y: plane.freeY - plane.safeY; width: parent.width; height: parent.height - y
             Rectangle { anchors.fill: parent; color: "#000000"; visible: plane.video }
-            Text {
+            Text { renderType: Text.NativeRendering;
                 objectName: "tileText"
                 visible: text !== ""
                 width: parent.width - 72; x: 36; y: plane.video || plane.state_ === 0 ? (parent.height - height) / 2 : 60
@@ -90,8 +93,8 @@ Item {
         Item {
             visible: plane.full && plane.state_ === 0 && !plane.typing
             anchors.fill: parent
-            Text { x: 36; y: 110; width: parent.width - 72; horizontalAlignment: Text.AlignHCenter; color: "#ffffff"; font.pixelSize: 40; text: "ドラレコを探しています" }
-            Text {
+            Text { renderType: Text.NativeRendering; x: 36; y: 110; width: parent.width - 72; horizontalAlignment: Text.AlignHCenter; color: "#ffffff"; font.pixelSize: 40; text: "ドラレコを探しています" }
+            Text { renderType: Text.NativeRendering;
                 objectName: "says"
                 x: 60; y: 180; width: parent.width - 120; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; color: "#b9c0c8"; font.pixelSize: 28
                 text: (plane.cam.note ? plane.cam.note + "\n\n" : "") + "車の設定の Wi-Fi で、ドラレコ（DR2 なら Volvo_…）につないでください。そのあいだ、車は Wi-Fi でインターネットに接続できません。
@@ -108,7 +111,7 @@ Item {
             objectName: "browse"
             visible: plane.full && plane.state_ !== 0 && !plane.watching && !plane.typing
             anchors.fill: parent
-            Text { x: 24; y: 24; width: 400; elide: Text.ElideRight; color: "#ffffff"; font.pixelSize: 34; text: (plane.cam.model || "ドラレコ") + (plane.cam.rec === "recording" ? "  ● 録画中" : "") }
+            Text { renderType: Text.NativeRendering; x: 24; y: 24; width: 400; elide: Text.ElideRight; color: "#ffffff"; font.pixelSize: 34; text: (plane.cam.model || "ドラレコ") + (plane.cam.rec === "recording" ? "  ● 録画中" : "") }
             Btn { objectName: "live"; visible: !plane.cam.dr2; x: parent.width - width - 20; y: 12; width: 220; on: true; text: "ライブ"; onTapped: plane.live(plane.cam.lens || 0) }
             Row {
                 x: 20; y: 104; spacing: 9
@@ -117,7 +120,7 @@ Item {
                     Btn { width: (app.width - 40 - 9 * (count - 1)) / count; property int count: plane.cam.dr2 ? 3 : 4; height: 66; on: plane.cam.folder === index; text: modelData; onTapped: { rows.positionViewAtBeginning(); plane.command(7, index) } }
                 }
             }
-            Text {
+            Text { renderType: Text.NativeRendering;
                 objectName: "empty"
                 visible: plane.list.length === 0
                 x: 60; y: 380; width: parent.width - 120; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; color: "#b9c0c8"; font.pixelSize: 30
@@ -135,8 +138,8 @@ Item {
                         x: 8; y: 8; width: 156; height: 88; color: "#0c0d0f"
                         Image { anchors.fill: parent; asynchronous: true; fillMode: Image.PreserveAspectCrop; sourceSize.width: 156; clip: true; source: f[0] && plane.cam.ip ? plane.small(f[0]) : "" }
                     }
-                    Text { x: 184; y: 14; color: "#ffffff"; font.pixelSize: 32; text: plane.time(f[1]) || f[0].split("/").pop() }
-                    Text { x: 184; y: 60; color: "#b9c0c8"; font.pixelSize: 24; text: plane.day(f[1]) + "   " + (f[4] ? "リア" : "フロント") + (f[3] ? "   写真" : f[2] ? "   " + Math.round(f[2] / 1024) + " MB" : "") }
+                    Text { renderType: Text.NativeRendering; x: 184; y: 14; color: "#ffffff"; font.pixelSize: 32; text: plane.time(f[1]) || f[0].split("/").pop() }
+                    Text { renderType: Text.NativeRendering; x: 184; y: 60; color: "#b9c0c8"; font.pixelSize: 24; text: plane.day(f[1]) + "   " + (f[4] ? "リア" : "フロント") + (f[3] ? "   写真" : f[2] ? "   " + Math.round(f[2] / 1024) + " MB" : "") }
                     MouseArea { id: tap; anchors.fill: parent; onClicked: plane.open(index) }
                 }
                 footer: Item {
@@ -152,7 +155,7 @@ Item {
             visible: plane.full && plane.watching > 0
             anchors.fill: parent
             Btn { objectName: "back"; x: 12; y: 8; width: 140; height: 64; text: "戻る"; onTapped: plane.close() }
-            Text {
+            Text { renderType: Text.NativeRendering;
                 objectName: "title"
                 x: 172; y: 20; width: parent.width - 190; elide: Text.ElideRight; color: "#ffffff"; font.pixelSize: 32
                 text: plane.watching === 1 ? "ライブ" : plane.item ? plane.day(plane.item[1]) + "  " + plane.time(plane.item[1]) + "  " + (plane.item[4] ? "リア" : "フロント") : ""
@@ -167,7 +170,7 @@ Item {
                     anchors.fill: parent; asynchronous: true; fillMode: Image.PreserveAspectFit; sourceSize.width: 748
                     source: path && plane.full ? plane.web(other ? path.replace(/^\/mnt\/[^\/]*/, "") : path) : ""
                 }
-                Text {
+                Text { renderType: Text.NativeRendering;
                     objectName: "wait"
                     anchors.centerIn: parent; width: parent.width - 80; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; color: "#ffffff"; font.pixelSize: 30
                     text: plane.watching === 3 ? "" : plane.state_ === 6 ? plane.cam.note : plane.state_ === 2 || (plane.state_ === 4 && !plane.cam.begun) ? "お待ちください" : ""
@@ -189,8 +192,8 @@ Item {
                 Rectangle { x: 40; y: 40; width: (parent.width - 80) * bar.at; height: 10; radius: 5; color: "#4d9fe0" }
                 Rectangle { x: 40 + (parent.width - 80) * bar.at - 16; y: 29; width: 32; height: 32; radius: 16; color: "#ffffff"; visible: plane.cam.len > 0 }
                 MouseArea { id: grip; objectName: "grip"; x: 40; width: parent.width - 80; height: 90; enabled: plane.cam.len > 0 && plane.state_ === 4 && !plane.cam.dr2; onReleased: plane.command(6, Math.round(bar.at * plane.cam.len * 1000)) }
-                Text { x: 40; y: 72; color: "#b9c0c8"; font.pixelSize: 26; text: (plane.cam.dr2 ? "再生 " : "") + plane.clock(grip.pressed ? Math.round(bar.at * plane.cam.len) : plane.cam.pos || 0) }
-                Text { anchors.right: parent.right; anchors.rightMargin: 40; y: 72; color: "#b9c0c8"; font.pixelSize: 26; text: plane.cam.len > 0 ? plane.clock(plane.cam.len) : "" }
+                Text { renderType: Text.NativeRendering; x: 40; y: 72; color: "#b9c0c8"; font.pixelSize: 26; text: (plane.cam.dr2 ? "再生 " : "") + plane.clock(grip.pressed ? Math.round(bar.at * plane.cam.len) : plane.cam.pos || 0) }
+                Text { renderType: Text.NativeRendering; anchors.right: parent.right; anchors.rightMargin: 40; y: 72; color: "#b9c0c8"; font.pixelSize: 26; text: plane.cam.len > 0 ? plane.clock(plane.cam.len) : "" }
             }
             Row {
                 visible: plane.watching > 1
@@ -206,5 +209,13 @@ Item {
                 Btn { objectName: "newer"; width: 160; height: 96; can: plane.chosen > 0; text: "次の録画"; onTapped: plane.open(plane.chosen - 1) }
             }
         }
-    }
+    
+        // ---- the last lines of the log, over everything: to see what happened without a USB stick ----
+        Btn { objectName: "logButton"; visible: plane.full; x: app.width - width - 12; y: app.height - height - 12; width: 120; height: 56; text: plane.showLog ? "×" : "ログ"; onTapped: plane.showLog = !plane.showLog }
+        Rectangle {
+            visible: plane.full && plane.showLog
+            x: 8; y: 8; width: app.width - 16; height: app.height - 84; color: "#e6000000"
+            Text { renderType: Text.NativeRendering; x: 8; y: 8; width: parent.width - 16; height: parent.height - 16; clip: true; wrapMode: Text.WrapAnywhere; color: "#d0ffd0"; font.pixelSize: 17; font.family: "Courier"; text: "DR2 Viewer " + plane.appVersion + "\n" + plane.logs; verticalAlignment: Text.AlignBottom }
+        }
+}
 }

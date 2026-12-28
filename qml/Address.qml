@@ -12,10 +12,10 @@ Item {
         if (k === "<") typed = typed.slice(0, -1)
         else if (typed.length < 15 && !(k === "." && (typed === "" || typed.slice(-1) === "." || parts.length > 3)) && !(k !== "." && parts[parts.length - 1].length > 2)) typed += k
     }
-    Text { x: 36; y: 30; width: parent.width - 72; wrapMode: Text.WordWrap; color: "#ffffff"; font.pixelSize: 28; text: "ドラレコのアドレス。空のままにすると、よくあるアドレスを順に試します（DR2 は 192.168.42.1）。" }
+    Text { renderType: Text.NativeRendering; x: 36; y: 30; width: parent.width - 72; wrapMode: Text.WordWrap; color: "#ffffff"; font.pixelSize: 28; text: "ドラレコのアドレス。空のままにすると、よくあるアドレスを順に試します（DR2 は 192.168.42.1）。" }
     Rectangle {
         x: 36; y: 130; width: parent.width - 72; height: 84; radius: 6; color: "#0c0d0f"; border.color: a.good ? "#4a5058" : "#c26b2e"; border.width: 2
-        Text { objectName: "address"; x: 24; anchors.verticalCenter: parent.verticalCenter; color: a.typed ? "#ffffff" : "#7d858e"; font.pixelSize: 40; text: a.typed || "192.168.42.1" }
+        Text { renderType: Text.NativeRendering; objectName: "address"; x: 24; anchors.verticalCenter: parent.verticalCenter; color: a.typed ? "#ffffff" : "#7d858e"; font.pixelSize: 40; text: a.typed || "192.168.42.1" }
     }
     Grid {
         x: 36; y: 240; columns: 3; spacing: 14

@@ -13,6 +13,7 @@ void core_start(const core_app *app);
 enum { LOG_ERROR, LOG_INFO, LOG_DETAIL };
 void log_line(int level, const char *f, ...);
 void log_sync(void);
+int log_recent(char *out, int cap);                    /* the last lines that matter, for the page */
 #define LOGE(...) log_line(LOG_ERROR, __VA_ARGS__)
 #define LOG(...) log_line(LOG_INFO, __VA_ARGS__)
 #define LOGD(...) log_line(LOG_DETAIL, __VA_ARGS__)

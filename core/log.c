@@ -15,6 +15,19 @@ static volatile u32 on_disk;                           /* up to where of put_at 
 static wchar_t file[340];
 static HANDLE out = INVALID_HANDLE_VALUE;
 static int started, run;
+#define RECENT 28
+#define RECENT_W 150
+static char recent[RECENT][RECENT_W]; static u32 recent_at;
+int log_recent(char *out, int cap)                     /* the last lines, oldest first, one per line */
+{
+  int n = 0;
+  out[0] = 0;
+  if (!started) return 0;
+  lock_in(&lk);
+  for (u32 i = recent_at > RECENT ? recent_at - RECENT : 0; i < recent_at; i++) n += fmt(out + n, cap - n, "%s\n", recent[i % RECENT]);
+  lock_out(&lk);
+  return n;
+}
 static HANDLE wake;
 
 void log_line(int level, const char *f, ...)
@@ -29,6 +42,13 @@ void log_line(int level, const char *f, ...)
   va_end(ap);
   t[n] = 0;
   lock_in(&lk);
+  if (level != LOG_DETAIL) {                           /* the last lines, for the page: letters only from ASCII, so that the page needs no new glyphs */
+    char *r = recent[recent_at++ % RECENT];
+    int k = 0;
+    for (int i = 0; t[i] && k < RECENT_W - 1; i++) r[k++] = (u8)t[i] >= 32 && (u8)t[i] < 127 ? t[i] : (u8)t[i] >= 0xC0 ? '?' : (u8)t[i] >= 0x80 ? 0 : ' ';
+    r[k] = 0;
+    for (int i = 0, o = 0; i <= k; i++) if (r[i] || i == k) r[o++] = r[i];      /* the rest of a multi-byte letter goes */
+  }
   if ((level != LOG_DETAIL || written < FILE_MOST) && written < 2 * FILE_MOST) {
     t[n++] = '\r'; t[n++] = '\n';
     if (ROOM - (put_at - got_at) < (u32)n) lost++;

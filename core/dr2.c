@@ -10,6 +10,7 @@ static u32 sent_at, asked_at, cam_ip;
 static char in[24 * 1024]; static u32 have;
 static char rec[24], why[200], self_[20];
 static int last_id;
+static u32 patience = 6000;                            /* ms for an answer */
 
 static void fail(const char *f, ...)                   /* what went wrong last, for the page: there is no other way to see it in the car without a USB stick */
 {
@@ -122,8 +123,8 @@ int dr2_ask(int id, const char *param, char *out, int cap)
   const char *extra = id == 261 ? ",\"type\":\"TCP\"" : id == 1285 ? ",\"offset\":0,\"fetch_size\":0" : 0;
   int ok = 0;
   if (send(id, param, extra)) {
-    for (u32 t0 = pl_ticks(); pl_ticks() - t0 < 6000 && !dead; ) {
-      if (!next(o, sizeof o, 6000 - (pl_ticks() - t0))) break;
+    for (u32 t0 = pl_ticks(); pl_ticks() - t0 < patience && !dead; ) {
+      if (!next(o, sizeof o, patience - (pl_ticks() - t0))) break;
       if (js_int(js_get(o, "msg_id"), 0) != id) continue;
       if (type[0] && js_text(js_get(o, "type"), t, sizeof t) > 0 && !str_eq(t, type)) continue;
       int rval = js_int(js_get(o, "rval"), 0);
@@ -208,16 +209,21 @@ int dr2_file(const char *path, char *out, int cap)
     /* In the car the unit is behind its modem (198.18.x.x), and the camera gives no file without the address it sees: that of the modem on its
      * network, which nobody tells us. 261 only says where files go, so the addresses it hands out are tried, the lowest first */
     if (!memcmp(self_, "192.168.42.", 11) || !dr2_alive()) return -1;
+    static int next_try = 2;                           /* where the last search stopped: "もう一度つなぐ" goes on from there */
     char t[20];
-    int ok = 0;
+    int ok = 0, tried = 0;
     seen_as[0] = 0;
-    for (int i = 2; i < 255 && !ok && dr2_alive(); i++) {
-      fmt(t, sizeof t, "192.168.42.%d", i);
+    patience = 2500;                                   /* a wrong address may get no answer at all */
+    for (; tried < 253 && !ok && dr2_alive(); tried++, next_try = next_try >= 254 ? 2 : next_try + 1) {
+      fmt(t, sizeof t, "192.168.42.%d", next_try);
+      LOG("[dr2] trying %s", t);
+      send(2051, 0, 0);                                /* the camera ends a session that it thinks is idle */
       if (!dr2_ask(261, t, 0, 0)) continue;
       why[0] = 0;
       ok = dr2_ask(1285, path, a, sizeof a);
     }
-    if (!ok) { fail("1285 %s：192.168.42.2〜254 のどの番号でも受け取れない", path); return -1; }
+    patience = 6000;
+    if (!ok) { if (dr2_alive()) fail("1285：192.168.42.2-254 のどれでも受け取れない"); return -1; }
     memcpy(seen_as, t, sizeof seen_as);
     LOG("[dr2] the camera sees this unit as %s", seen_as);
   }

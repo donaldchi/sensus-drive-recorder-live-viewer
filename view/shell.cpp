@@ -238,6 +238,8 @@ private:
     if (!video_came) onPicture();                      /* only where its signal could not be connected */
     if (beats++ % 4 || !root()) return;
     if (listed != cam_files_new) { listed = cam_files_new; cam_files(list, sizeof list); text("files", list); }
+    static char recent[4096], shown_recent[4096];      /* the last lines of the log, for the page's "ログ": no USB stick in the car */
+    if (beats % 20 == 1) { log_recent(recent, sizeof recent); if (!same(recent, shown_recent)) { memcpy(shown_recent, recent, sizeof recent); text("logs", recent); } }
     cam_status(now, sizeof now);
     if (same(now, told)) return;
     memcpy(told, now, sizeof told);
