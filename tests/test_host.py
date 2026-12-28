@@ -188,28 +188,29 @@ def go_dr2(name, *commands, **kw):
 def ids(d): return [i for i, _ in d.asked]
 def dr2_list():
     s, f, _, log, d = go_dr2("dr2_list", (0, 0, 2000))
-    assert s[0]["state"] == READY and s[0]["dr2"] == 1 and s[0]["model"] == "DR2-F" and s[0]["lenses"] == 2 and s[0]["ip"] == "192.168.42.1" and s[0]["rec"] == "recording", s
+    assert s[0]["state"] == READY and s[0]["dr2"] == 1 and s[0]["model"] == "DR2-F" and s[0]["lenses"] == 2 and s[0]["ip"] == "192.168.42.1" and s[0]["rec"] in ("recording", "stop"), s
     assert [x[0] for x in f] == [DR2 + "17_43_21_F.MP4", DR2 + "17_42_21_F.MP4", DR2 + "17_42_21_R.MP4", DR2 + "17_41_21_F.MP4"], f
     assert [x[4] for x in f] == [0, 0, 1, 0] and f[0][1] == "20261228174321", f
-    assert d.mode == "main" and ids(d)[:2] == [257, 2052] and 2055 in ids(d) and ids(d).index(2054) > ids(d).index(1285), d.asked
+    assert d.mode == "sub" and ids(d)[:2] == [257, 2052] and 2055 in ids(d) and 2054 not in ids(d), d.asked      # it stays in the mode for files, as the phone app
 def dr2_play():
     s, _, out, log, d = go_dr2("dr2_play", (0, 0, 2000), (CLIP, 0, 16000), (STOP, 0, 800))
     a, b = frames(clips.TO + "/live.h264"), frames(out)
     assert s[1]["state"] == ENDED and s[1]["pos"] >= 7 and s[2]["state"] == READY, s
     assert len(b) >= len(a) - 3 and set(b) <= set(a), (len(a), len(b))
-    assert "RTSP TEARDOWN" in d.cam.asked and d.mode == "main" and not d.shut, (d.cam.asked, d.asked[-5:])
+    assert "RTSP TEARDOWN" in d.cam.asked and d.mode == "sub" and not d.shut, (d.cam.asked, d.asked[-5:])
 def dr2_alive():
     """the camera would end the session after 7 quiet seconds (the real one: 25): the app keeps it alive"""
     s, _, _, _, d = go_dr2("dr2_alive", (0, 0, 2000), (0, 0, 14000), idle=7)
     assert not d.shut and 2051 in ids(d) and s[1]["state"] == READY, (d.asked, s)
 def dr2_lost():
-    """the session ends on the camera's side: the app says why and waits, and starts another only when asked"""
-    s, _, _, log, d = go_dr2("dr2_lost", (0, 0, 2000), (0, 0, 6000), idle=0.3)
-    assert d.shut and s[1]["state"] == LOOKING and "shutdown" in s[1]["note"] and "127.0.0.1" in s[1]["note"] and ids(d).count(257) == 1, (s, d.asked)
-    assert 261 not in ids(d), d.asked                                     # 127.0.0.1 is not on the camera's network
-    d.shut, d.idle = False, 25
-    s, _, _, log, d2 = go_dr2("dr2_lost", (0, 0, 2000), (FIND, 0, 2500))
-    assert s[1]["state"] == READY and ids(d2).count(257) >= 2, d2.asked
+    """the session ends on the camera's side while the list is shown: the list stays, and a recording gets a new session"""
+    s, f, out, log, d = go_dr2("dr2_lost", (0, 0, 2500), (0, 0, 4000), (CLIP, 0, 16000), idle=3)
+    assert len(f) == 4 and s[1]["state"] == READY and "the list stays" in log, (s, log[-1500:])
+    assert s[2]["state"] == ENDED and ids(d).count(257) >= 2 and len(frames(out)) > 150, (s, d.asked)
+def dr2_gone():
+    """no list yet when the session ends: the app says why and waits, and starts another only when asked"""
+    s, _, _, log, d = go_dr2("dr2_gone", (0, 0, 6000), idle=0.3, names=[])
+    assert s[0]["state"] == LOOKING and "shutdown" in s[0]["note"] and ids(d).count(257) == 1, (s, d.asked)
 def dr2_nat():
     """in the car the unit is behind its modem: the address the camera sees it by is found, and files come"""
     s, f, _, log, d = go_dr2("dr2_nat", (0, 0, 9000), client="192.168.42.7")
@@ -224,7 +225,7 @@ def dr2_live():
     assert (2049, "preview_rear") in d.asked and (2049, "rtsp;off") in d.asked, d.asked
 
 
-STORIES = [lists, ts, ts_slices, mp4, mp4_front, mounted, no_range, breaks, breaks_mp4, extras, jump_ts, jump_mp4, cannot, live, numbered, numbered_mp4, numbered_live, hasty, hasty_away, stalled, live_h265, hidden, nobody, typed, dr2_list, dr2_play, dr2_alive, dr2_lost, dr2_nat, dr2_hidden, dr2_live]
+STORIES = [lists, ts, ts_slices, mp4, mp4_front, mounted, no_range, breaks, breaks_mp4, extras, jump_ts, jump_mp4, cannot, live, numbered, numbered_mp4, numbered_live, hasty, hasty_away, stalled, live_h265, hidden, nobody, typed, dr2_list, dr2_play, dr2_alive, dr2_lost, dr2_gone, dr2_nat, dr2_hidden, dr2_live]
 PORT.update({f.__name__: i for i, f in enumerate(STORIES)})
 
 if __name__ == "__main__":

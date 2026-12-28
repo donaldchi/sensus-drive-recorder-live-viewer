@@ -306,8 +306,9 @@ static int list_numbered(void)                         /* the camera has one lis
   return r < 0 && !came ? -1 : came;
 }
 
-/* the DR2 has one list, /tmp/FL0/list.txt, of lines such as C:\cont_rec\REC_2026_12_28_17_42_21_F.MP4; it is read in the mode for files, after
- * which the usual mode comes back at once: whether the camera records in the other one is not known */
+/* the DR2 has one list, /tmp/FL0/list.txt, of lines such as C:\cont_rec\REC_2026_12_28_17_42_21_F.MP4; it is read in the mode for files, and the
+ * camera stays in it while the list is looked at, as with the phone app: in the car the DR2 ended the session right after 2054 */
+static int resting;                                    /* the DR2's session has ended, the list is kept: a new session for the next recording */
 static int list_dr2(void)
 {
   static char t[96 * 1024], s[400];
@@ -316,7 +317,6 @@ static int list_dr2(void)
   if (dr2_status("system", s, sizeof s)) LOG("[cam] DR2 in the mode for files: %s", s);
   if (dr2_status("filelist;33", s, sizeof s)) LOG("[cam] DR2 says %s", s);
   n = dr2_file("/tmp/FL0/list.txt", t, sizeof t);
-  dr2_sub(0);
   if (n < 0) return -1;
   for (char *l = t, *e; *l && listed < MOST; l = e) {
     for (e = l; *e && *e != '\n' && *e != '\r'; e++) ;
@@ -440,7 +440,13 @@ static void play_dr2(const char *path)
   fmt(url, sizeof url, "rtsp://%u.%u.%u.%u%s", where >> 24, where >> 16 & 255, where >> 8 & 255, where & 255, path);
   clip_pause = 0; clip_begun = 0; clip_pos = 0; clip_len = 0;
   say(CAM_CLIP, "");
-  if (!dr2_sub(1)) { say(CAM_FAILED, "ドラレコが再生の準備に応じませんでした。"); return; }
+  if (resting || !dr2_alive()) {
+    char m[60];
+    LOG("[cam] DR2: a new session for the recording");
+    if (!dr2_start(where, m, sizeof m)) { say(CAM_FAILED, "ドラレコにつなげませんでした。\n理由：%s", dr2_why()[0] ? dr2_why() : "不明"); return; }
+    resting = 0;
+  }
+  if (!dr2_sub(1)) { say(CAM_FAILED, "ドラレコが再生の準備に応じませんでした。\n理由：%s", dr2_why()[0] ? dr2_why() : "不明"); return; }
   es_before = clip_time;
   int r = rtsp_run(where, url);
   es_before = 0;
@@ -495,19 +501,24 @@ static void worker(void)
   int fails = 0;
   if (pl_load(t, sizeof t)) parse_ip(t, &saved);
   net_stop = stop;
-  u32 hidden = 0;
+  u32 hidden = 0, touched = pl_ticks();                /* touched: the last tap */
   int halted = 0;                                      /* a DR2 session broke: wait for "もう一度つなぐ" */
   for (;;) {
     int what = 0, v = 0;
     if (!shown) {                                      /* a DR2 goes back to how it was when the app is put away: it is found again when it comes back */
       if (!hidden) hidden = pl_ticks();
-      if (dr2 && where && pl_ticks() - hidden > 1500) { video_stop(); dr2_end(); where = 0; pl_lock(); listed = more = 0; cam_files_new++; pl_unlock(); say(CAM_LOOKING, ""); }
+      if (dr2 && where && pl_ticks() - hidden > 1500) { video_stop(); dr2_end(); where = 0; resting = 0; pl_lock(); listed = more = 0; cam_files_new++; pl_unlock(); say(CAM_LOOKING, ""); }
       else if (dr2 && where) dr2_tick();
       pl_sleep(100);
       continue;
     }
     hidden = 0;
-    if (dr2 && where && !dr2_alive()) {                /* not again by itself: the camera says each new session aloud, and each may close a recording file */
+    if (dr2 && where && !resting && !dr2_alive() && listed) {      /* the list is here: it stays, and a recording asks for a new session */
+      LOG("[cam] DR2: the session has ended (%s); the list stays", dr2_why());
+      dr2_end(); resting = 1;
+      if (state == CAM_OPENING) say(CAM_READY, "");
+    }
+    if (dr2 && where && !resting && !dr2_alive()) {    /* not again by itself: the camera says each new session aloud, and each may close a recording file */
       dr2_end(); where = 0; halted = 1; pl_lock(); listed = more = 0; cam_files_new++; pl_unlock();
       say(CAM_LOOKING, "ドラレコとの接続が切れました。\n理由：%s\nSensus の IP：%s（ドラレコから見て %s）", dr2_why()[0] ? dr2_why() : "不明", dr2_self(), dr2_seen_as()[0] ? dr2_seen_as() : "?");
     }
@@ -516,7 +527,7 @@ static void worker(void)
     pl_unlock();
     if (what) { video_stop(); fails = 0; }
     if (what == DO_FIND || what == DO_ADDRESS) {
-      halted = 0;
+      halted = 0; resting = 0;
       if (dr2) dr2_end();
       if (what == DO_ADDRESS) {
         saved = (u32)v;
@@ -536,17 +547,21 @@ static void worker(void)
       }
     }
     else if (what == DO_CLIP) play(v);
-    else if (what == DO_STOP) { if (dr2) dr2_sub(0); say(CAM_READY, ""); }
+    else if (what == DO_STOP) say(CAM_READY, "");          /* a DR2 stays in the mode for files while its list is looked at */
     else if (what == DO_FOLDER) { int same = folder == (v & 3); folder = v & 3; if ((numbered || dr2) && all_listed && !same) { cam_files_new++; say(CAM_READY, ""); } else show_list(0); }
     else if (what == DO_MORE && more) show_list(more);
     else if (state == CAM_READY && unlisted) show_list(0);
+    else if (dr2 && !resting && dr2_in_sub() && state != CAM_CLIP && pl_ticks() - touched > 120000) {      /* two minutes without a tap: it records as usual again */
+      LOG("[cam] DR2: nothing for two minutes, back to the usual mode");
+      dr2_end(); resting = 1;
+    }
     else if ((state == CAM_READY || state == CAM_FAILED || state == CAM_ENDED) && pl_ticks() - seen > 8000) {      /* still there? */
-      if (dr2 ? dr2_alive() : numbered ? number(3016) != 0 : question("getdeviceattr") != 0) fails = 0;
+      if (dr2 ? resting || dr2_alive() : numbered ? number(3016) != 0 : question("getdeviceattr") != 0) fails = 0;
       else if (!stop() && ++fails >= 3) { fails = 0; video_stop(); where = 0; pl_lock(); listed = more = 0; cam_files_new++; pl_unlock(); say(CAM_LOOKING, "ドラレコが見つからなくなりました。"); }
       seen = pl_ticks();
     }
     else { if (dr2) dr2_tick(); pl_sleep(50); }
-    if (what) seen = pl_ticks();
+    if (what) seen = touched = pl_ticks();
   }
 }
 

@@ -51,6 +51,7 @@ class Dr2:
 
     def control(self, s):
         dec, buf, token = json.JSONDecoder(), "", 0
+        self.shut, self.last = False, time.time()        # each session starts afresh, as with the real one
         send = lambda o: s.sendall(json.dumps(o).encode())
 
         def watch():                                     # "shutdown" when nothing comes for a while
