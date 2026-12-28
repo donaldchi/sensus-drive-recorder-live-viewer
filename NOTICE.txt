@@ -1,0 +1,19 @@
+Dashcam for the Sensus | Personal, noncommercial project
+Experimental. Not affiliated with Volvo, Philips, Viidure, GoCam! or any maker of cameras.
+
+The window, the log, the video decoder and the drawing code come from CarPlay Core (https://github.com/nis057489/Sensus-CarPlay-Core), changed here in
+December 2026, and go back to:
+Copyright (C) 2026 Zephyre195 (Lysview)
+Copyright (C) 2026 aaayd (https://github.com/aaayd): SensusAuto and SensusMirror
+Added here: the camera's protocol, the live picture, and the player for recordings.
+
+This program is free software: GNU General Public License version 2, see GPL-2.0.txt. It comes without any warranty.
+Its source code goes with every copy, or is offered where the copy came from.
+
+What the cameras understand was learned from the documentation of these projects; none of their code is in here:
+GKUview by pukikiko, CabCam by reach-abay, ha-dashcam-sync by adamstoffel, DashGo Desktop by VinnyMo, EasyDashcam by juanmespina.
+
+The small runtime and CE build tools are by X119 and OpenIHU contributors: see openihu.txt (MIT).
+Credit to sls13n for Sensus Qt interface research (MIT).
+
+No vehicle software and no Qt libraries are included.

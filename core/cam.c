@@ -1,0 +1,470 @@
+/* cam.c - dashcams that the app Viidure and its sisters (GoCam! is one: its ID is com.vidure.jhgocam) are made for. There are two kinds. Both give
+ * the recordings out on port 80, and the live picture over RTSP.
+ *   - GET /app/<command>, answered with JSON. What is known about them comes from people who wrote down what their cameras do: see README.md.
+ *   - "numbered": GET /?custom=1&cmd=<number>, answered with XML, as cameras with a Novatek chip do. Made after a Philips 106S.
+ *
+ * Only questions are sent, with two exceptions: "enterrecorder", with which those apps too say that somebody wants to watch, and "switchcam", when the
+ * other lens is asked for. A numbered camera stops recording when it is asked for its list, and starts again by itself only half a minute after the
+ * Wi-Fi has gone: so it is told to record right after that. The mode for playback (/app/playback) is left alone, as cameras stop recording in it. */
+#include "cam.h"
+#include "clip.h"
+#include "es.h"
+#include "http.h"
+#include "json.h"
+#include "rtsp.h"
+#include "video.h"
+
+#define MOST 1500
+#define PAGE 100
+typedef struct { char path[120]; char when[16]; int kb; u8 photo, rear, dir; } entry;      /* dir: which of the folders */
+static entry list[MOST];
+static volatile int listed, more, folder; static int unlisted;      /* unlisted: something else was wanted before the list was complete */
+static const char *const FOLDERS[] = { "loop", "emr", "park", "event" };
+volatile u32 cam_files_new;
+
+/* how things stand */
+static volatile int state, lenses, lens, shown = 1, other_kind, numbered;
+static volatile u32 where;                             /* the camera's address; 0: not found */
+static u32 saved;                                      /* the one that the user typed */
+static char note[200], model[60];
+static char live[2][160]; static int lives;
+
+/* what is wanted: a new wish ends what is being done */
+static struct { int what, value; } wish;
+static volatile u32 wishes; static u32 served;
+static int stop(void) { return wishes != served || !shown; }
+
+static void say(int s, const char *f, ...)
+{
+  char t[sizeof note];
+  va_list ap;
+  va_start(ap, f); fmt_v(t, sizeof t, f, ap); va_end(ap);
+  if (s == CAM_FAILED) video_stop();                   /* the last picture would be on top of the note */
+  pl_lock(); memcpy(note, t, sizeof note); state = s; pl_unlock();
+  if (t[0]) LOG("[cam] state %d: %s", s, t); else LOG("[cam] state %d", s);
+}
+
+void cam_do(int what, int v)
+{
+  if (what == DO_PAUSE) { clip_pause = v; return; }
+  if (what == DO_JUMP && state == CAM_CLIP) { clip_jump = v < 0 ? 0 : v; return; }
+  if (what == DO_JUMP) return;
+  if (what == DO_SHOWN) { if (shown != v) LOG("[cam] the app is %s", v ? "on the screen" : "not on the screen"); shown = v; return; }
+  pl_lock(); wish.what = what; wish.value = v; wishes++; pl_unlock();
+}
+
+/* ---- questions ---- */
+static char answer[128 * 1024];
+static const char *question(const char *what)          /* "info" of the answer; 0: none, or the camera says no */
+{
+  char path[200];
+  fmt(path, sizeof path, "/app/%s", what);
+  int n = http_text(where, 80, path, answer, sizeof answer);
+  const char *a = answer;
+  while (*a && *a != '{') a++;
+  if (n <= 0 || js_int(js_get(a, "result"), -1)) { LOG("[cam] %s: %s", what, n <= 0 ? "no answer" : "refused"); return 0; }
+  const char *info = js_get(a, "info");
+  return info ? info : a;
+}
+
+/* the same for a numbered one: the whole answer; 0: none */
+static const char *number(int cmd)
+{
+  char path[40];
+  fmt(path, sizeof path, "/?custom=1&cmd=%d", cmd);
+  int n = http_text(where, 80, path, answer, sizeof answer);
+  if (n <= 0) LOG("[cam] %d: no answer", cmd);
+  return n > 0 ? answer : 0;
+}
+static int must_record, all_listed;                    /* all_listed: a numbered camera's list is here, with all folders */
+static void record(void)                               /* whatever else is wanted meanwhile */
+{
+  net_stop = 0;
+  for (int i = 0; i < 3 && must_record; i++) {
+    int n = http_text(where, 80, "/?custom=1&cmd=2001&par=1", answer, sizeof answer);
+    if (n > 0) must_record = 0; else pl_sleep(400);
+  }
+  net_stop = stop;
+  if (must_record) LOGE("[cam] could not tell the camera to go on recording"); else LOG("[cam] the camera was told to go on recording");
+}
+static const char *find(const char *t, const char *what)
+{
+  u32 n = (u32)strlen(what);
+  for (; *t; t++) { u32 i = 0; while (i < n && t[i] == what[i]) i++; if (i == n) return t; }
+  return 0;
+}
+static int tag(const char *t, const char *name, char *out, int cap)      /* what is between <name> and the next <: its length */
+{
+  char open[40];
+  int n = 0;
+  fmt(open, sizeof open, "<%s>", name);
+  out[0] = 0;
+  if (!t || !(t = find(t, open))) return 0;
+  for (t += strlen(open); *t && *t != '<' && n < cap - 1; t++) out[n++] = *t;
+  out[n] = 0;
+  return n;
+}
+
+static const u32 USUAL[] = { 0xC0A8A901 /* 192.168.169.1 */, 0xC0A801FE /* .1.254 */, 0xC0A80001 /* .0.1 */, 0xC0A80101 /* .1.1 */, 0xC0A86401 /* .100.1 */, 0xC0A80A01 /* .10.1 */, 0xC0480101 /* 192.72.1.1 */ };
+
+static int is_it(u32 ip)
+{
+  int error = 0, s = pl_connect(ip, 80, 900, &error);
+  if (s < 0) {
+    LOGD("[find] %u.%u.%u.%u: error %d", ip >> 24, ip >> 16 & 255, ip >> 8 & 255, ip & 255, error);
+    if (ip == 0xC0A86401 && !stop() && (s = pl_connect(ip, 8081, 900, &error)) >= 0) { pl_close(s); other_kind = 1; LOG("[find] a camera of the other kind, with port 8081"); }
+    return 0;
+  }
+  pl_close(s);
+  numbered = 0;
+  static const char *const ASK[] = { "/app/getproductinfo", "/app/getdeviceattr" };
+  for (int i = 0; i < 2 && !stop(); i++) {
+    const char *a = answer;
+    int n = http_text(ip, 80, ASK[i], answer, sizeof answer);
+    while (*a && *a != '{') a++;
+    if (n > 0 && js_get(a, "result")) return 1;
+  }
+  if (!stop() && http_text(ip, 80, "/?custom=1&cmd=3012", answer, sizeof answer) > 0 && find(answer, "<Cmd>3012<")) { LOG("[find] it has numbered commands"); return numbered = 1; }
+  LOG("[find] %u.%u.%u.%u has a web server, but not this kind of camera", ip >> 24, ip >> 16 & 255, ip >> 8 & 255, ip & 255);
+  return 0;
+}
+
+static void get_to_know(void)
+{
+  char v[60];
+  const char *i;
+  model[0] = 0; lenses = 1; lens = 0; lives = 0; must_record = all_listed = 0;
+  if (numbered) {
+    tag(number(3012), "String", v, sizeof v);          /* Philips-106S-1.1.1.3-202607301436 */
+    LOG("[cam] software %s", v);
+    for (int k = 1; v[k]; k++) if (v[k] == '-' && v[k + 1] >= '0' && v[k + 1] <= '9' && v[k + 2] == '.') { v[k] = 0; break; }
+    pl_lock(); memcpy(model, v, sizeof model); pl_unlock();
+    if (!tag(number(2019), "MovieLiveViewLink", live[0], sizeof live[0])) fmt(live[0], sizeof live[0], "rtsp://camera/xxx.mov");      /* its usual name */
+    lives = 1;
+    LOG("[cam] live at %s", live[0]);
+    return;
+  }
+  if ((i = question("getproductinfo"))) js_text(js_get(i, "model"), v, sizeof v); else v[0] = 0;
+  pl_lock(); memcpy(model, v, sizeof model); pl_unlock();
+  if ((i = question("getdeviceattr"))) { lenses = js_int(js_get(i, "camnum"), 1); js_text(js_get(i, "softver"), v, sizeof v); LOG("[cam] model %s, software %s, %d lenses", model, v, lenses); }
+  if ((i = question("getmediainfo"))) {
+    const char *u = js_get(i, "rtsps");
+    for (u = js_first(u); u && lives < 2; u = js_next(u)) if (js_text(u, live[lives], sizeof live[0]) > 0) lives++;
+    if (!lives && js_text(js_get(i, "rtsp"), live[0], sizeof live[0]) > 0) lives = 1;
+    js_text(js_get(i, "transport"), v, sizeof v);
+    LOG("[cam] live at %s%s%s, transport %s", lives ? live[0] : "(not said)", lives > 1 ? " and " : "", lives > 1 ? live[1] : "", v);
+  }
+  if (!lives) { live[0][0] = 0; lives = 1; }           /* the root of port 554, where cameras have it that do not say */
+}
+
+static void find_it(void)
+{
+  if (state != CAM_LOOKING) say(CAM_LOOKING, "");
+  where = 0;
+  other_kind = 0;
+  for (int i = -1; i < (int)(sizeof USUAL / sizeof *USUAL) && !stop(); i++) {
+    u32 ip = i < 0 ? saved : USUAL[i];
+    if (!ip || (i >= 0 && ip == saved) || !is_it(ip)) continue;
+    if (stop()) return;
+    LOG("[find] the camera is at %u.%u.%u.%u", ip >> 24, ip >> 16 & 255, ip >> 8 & 255, ip & 255);
+    where = ip;
+    get_to_know();
+    say(CAM_READY, "");
+    if (!stop()) { pl_lock(); if (wishes == served) { wish.what = DO_FOLDER; wish.value = 0; wishes++; } pl_unlock(); }
+    return;
+  }
+  if (!stop() && other_kind) say(CAM_LOOKING, "There is a dashcam, but it speaks another language than this app knows.");
+}
+
+/* ---- the recordings ---- */
+static int digits(const char *p) { int n = 0; while (p[n] >= '0' && p[n] <= '9') n++; return n; }
+static void when_of(entry *e, const char *said)        /* 20261228143000: from the file's name, which has the time that is in the picture; else as listed */
+{
+  char t[40];
+  int o = 0;
+  const char *name = e->path;
+  for (const char *p = name; *p; p++) if (*p == '/') name = p + 1;
+  for (const char *p = name; *p && !o; p += digits(p) ? digits(p) : 1) {
+    int d = digits(p);
+    if (d < 8 || p[0] != '2' || p[1] != '0') continue;
+    while (*p && o < 14 && (digits(p) || *p == '_' || *p == '-')) { if (digits(p)) t[o++] = *p; p++; }
+    if (o < 12) o = 0; else break;
+  }
+  while (o && o < 14) t[o++] = '0';
+  t[o] = 0;
+  if (!o && said) { js_text(said, t, sizeof t); if (digits(t) != 14) t[0] = 0; }
+  memcpy(e->when, t, 14); e->when[t[0] ? 14 : 0] = 0;
+}
+static int has(const char *t, const char *what)        /* what: small letters */
+{
+  for (; *t; t++) { int i = 0; while (what[i] && (t[i] >= 'A' && t[i] <= 'Z' ? t[i] + 32 : t[i]) == what[i]) i++; if (!what[i]) return 1; }
+  return 0;
+}
+static int rear(const char *p)                         /* Video_rear/, video_back/, or a name that ends in _R or _B */
+{
+  u32 dot = (u32)strlen(p);
+  while (dot && p[dot] != '.' && p[dot] != '/') dot--;
+  if (has(p, "rear") || has(p, "back")) return 1;
+  return dot > 2 && p[dot] == '.' && p[dot - 2] == '_' && ((p[dot - 1] | 32) == 'r' || (p[dot - 1] | 32) == 'b');
+}
+static int add(const char *f)                          /* 1: added */
+{
+  entry *e = &list[listed];
+  memset(e, 0, sizeof *e);
+  if (js_text(js_get(f, "name"), e->path, sizeof e->path) <= 0 || !has(e->path, "/")) {
+    char p[120];
+    if (js_text(js_get(f, "path"), p, sizeof p) > 0) memcpy(e->path, p, sizeof p);
+  }
+  if (!e->path[0] || strlen(e->path) >= sizeof e->path - 1) return 0;
+  for (int i = 0; i < listed; i++) if (str_eq(list[i].path, e->path)) return 0;      /* one has been recorded since the last page */
+  e->kb = js_int(js_get(f, "size"), 0);
+  e->photo = has(e->path, ".jp");
+  e->rear = (u8)rear(e->path);
+  e->dir = (u8)folder;
+  when_of(e, js_get(f, "createtimestr"));
+  return 1;
+}
+
+static void sort_list(void)                            /* the newest first, whatever the camera's order is */
+{
+  for (int a = 1; a < listed; a++) {
+    static entry one;
+    int b = a;
+    if (memcmp(list[a - 1].when, list[a].when, 14) >= 0) continue;
+    pl_lock();
+    for (one = list[a]; b && memcmp(list[b - 1].when, one.when, 14) < 0; b--) list[b] = list[b - 1];
+    list[b] = one;
+    pl_unlock();
+  }
+}
+
+static void add_numbered(const char *f)                /* one <File> */
+{
+  char p[120], t[40];
+  int o = 0, photo;
+  if (!tag(f, "FPATH", p, sizeof p) || strlen(p) >= sizeof p - 1) return;
+  for (char *c = p; *c; c++) if (*c == '\\') *c = '/';
+  const char *kind = p + strlen(p);
+  while (kind > p && *kind != '.' && *kind != '/') kind--;
+  photo = has(kind, ".jp");
+  if (!photo && !has(kind, ".mp4") && !has(kind, ".mov") && !has(kind, ".ts") && !has(kind, ".avi")) return;
+  entry *e = &list[listed];
+  memset(e, 0, sizeof *e);
+  memcpy(e->path, p, sizeof p);
+  e->photo = (u8)photo;
+  e->dir = photo ? 3 : has(p, "park") ? 2 : has(p, "event") || has(p, "emr") || has(p, "/ro/") ? 1 : 0;
+  e->rear = (u8)rear(p);
+  tag(f, "SIZE", t, sizeof t); e->kb = str_int(t, 0) / 1024;
+  tag(f, "TIME", t, sizeof t);                         /* 2026/12/28 13:16:54 */
+  for (const char *c = t; *c && o < 14; c++) if (*c >= '0' && *c <= '9') e->when[o++] = *c;
+  if (o < 14) when_of(e, 0);
+  listed++;
+}
+static int list_numbered(void)                         /* the camera has one list for everything: 330 bytes for each file, so it is read piece by piece */
+{
+  static http h;
+  static char t[4096];
+  int n = 0, r = 0, came = 0;
+  http_patience = 15000;                               /* it looks through its card first */
+  net_stop = 0;                                        /* to break it off would only mean to ask again */
+  must_record = 1;
+  if (http_open(&h, where, 80, "/?custom=1&cmd=3015", 0, TO_THE_END) != 200) came = -1;
+  else while (listed < MOST && (r = http_read(&h, t + n, (u32)((int)sizeof t - 1 - n))) > 0) {
+    char *b = t, *e;
+    t[n += r] = 0;
+    for (; (e = (char *)find(b, "</File>")); b = e + 7) { *e = 0; came++; pl_lock(); if (listed < MOST) add_numbered(b); pl_unlock(); }
+    n -= (int)(b - t);
+    if (n >= (int)sizeof t - 1) n = 0; else memmove(t, b, (u32)n);
+  }
+  http_close(&h);
+  http_patience = 8000;
+  record();
+  if (r < 0) LOG("[cam] the list broke off after %d files", came);
+  return r < 0 && !came ? -1 : came;
+}
+
+static void show_list(int from)
+{
+  char ask[90];
+  unlisted = 1;
+  if (!from) { pl_lock(); listed = 0; more = 0; cam_files_new++; pl_unlock(); }
+  say(CAM_OPENING, "");
+  if (numbered) {
+    int all = list_numbered();
+    all_listed = all >= 0;
+    unlisted = 0;
+    if (all < 0) { cam_files_new++; say(CAM_READY, "The camera does not give its list. Is there a card in it?"); return; }
+    sort_list();
+    LOG("[cam] %d files, %d listed", all, listed);
+    cam_files_new++;
+    say(CAM_READY, "");
+    return;
+  }
+  fmt(ask, sizeof ask, "getfilelist?folder=%s&start=%d&end=%d", FOLDERS[folder], from, from + PAGE - 1);
+  const char *i = question(ask), *part, *f;
+  int came = 0;
+  if (stop()) return;
+  unlisted = 0;
+  if (!i) { more = 0; cam_files_new++; say(CAM_READY, folder || from ? "" : "The camera does not give its list. Is there a card in it?"); return; }
+  part = js_is(i, '[') ? js_first(i) : i;              /* [{"folder":..,"files":[..]}], or without the list around it */
+  for (; part; part = js_is(i, '[') ? js_next(part) : 0)
+    for (f = js_first(js_get(part, "files")); f; f = js_next(f)) {
+      came++;
+      if (listed >= MOST) break;
+      pl_lock(); if (add(f)) listed++; pl_unlock();
+    }
+  sort_list();
+  more = came >= PAGE && listed < MOST ? from + PAGE : 0;
+  LOG("[cam] folder %s from %d: %d came, %d listed", FOLDERS[folder], from, came, listed);
+  cam_files_new++;
+  say(CAM_READY, "");
+}
+
+/* ---- to watch ---- */
+static int again(int ms) { for (; ms > 0 && !stop(); ms -= 50) pl_sleep(50); return !stop(); }
+
+static void watch(void)
+{
+  int fails = 0, asked_lens = lens;
+  say(CAM_OPENING, "");
+  if (lives < 2 && lenses > 1) { char q[60]; fmt(q, sizeof q, "setparamvalue?param=switchcam&value=%d", asked_lens); question(q); }
+  while (!stop()) {
+    if (!numbered) question("enterrecorder");
+    else if (fails || must_record) { must_record = 1; record(); }      /* it sends no more than a few pictures while it does not record */
+    if (stop()) break;
+    int r = rtsp_run(where, live[lives > 1 ? asked_lens : 0]);
+    if (stop()) break;
+    if (video_failed) { say(CAM_FAILED, "The car's video decoder does not take this picture."); return; }
+    if (r == RTSP_CODEC) { say(CAM_FAILED, "The live picture is in %s. This car can only show H.264. The camera may have a setting for it.", rtsp_codec); return; }
+    if (r == RTSP_PASSWORD) { say(CAM_FAILED, "The camera wants a password for the live picture."); return; }
+    if (r == RTSP_NO_TCP) { say(CAM_FAILED, "The camera sends the live picture in a way that this app does not know (UDP)."); return; }
+    if (es_given > 50) fails = 0;
+    if (++fails > 4) { say(CAM_FAILED, "The live picture does not come."); return; }
+    say(CAM_OPENING, "");
+    if (!again(700)) break;
+  }
+}
+
+static void play(int n)
+{
+  static char path[130];
+  int r, at = 0;
+  if (n < 0) return;
+  for (r = 0; r < listed; r++) if (list[r].dir == folder && !n--) break;      /* n counts those of the folder */
+  if (r == listed) return;
+  n = r;
+  fmt(path, sizeof path, "%s%s", list[n].path[0] == '/' ? "" : "/", list[n].path);
+  clip_pause = 0; clip_begun = 0; clip_pos = 0; clip_len = 0;
+  say(CAM_CLIP, "");
+  for (;;) {
+    r = clip_run(where, path, at);
+    if (r == CLIP_MISSING && !memcmp(path, "/mnt/", 5)) {      /* some name a file as it is in the camera, and give it out from the card on */
+      int i = 5;
+      while (path[i] && path[i] != '/') i++;
+      if (path[i]) { memmove(path, path + i, strlen(path + i) + 1); continue; }
+    }
+    if (r == CLIP_MISSING && path[2] == ':' && path[3] == '/') { memmove(path, path + 3, strlen(path + 3) + 1); continue; }      /* and numbered ones without the drive */
+    if (shown || wishes != served) break;
+    at = clip_pos; clip_pause = 1;                     /* the app was put away: goes on from here, when it is back and the user says so */
+    video_stop();
+    while (!shown && wishes == served) pl_sleep(100);
+    if (wishes != served) break;
+  }
+  if (wishes != served) return;
+  if (video_failed) say(CAM_FAILED, "The car's video decoder does not take this recording, of %d x %d.", es_w, es_h);
+  else if (r == CLIP_ENDED) say(CAM_ENDED, "");
+  else if (r == CLIP_CODEC) say(CAM_FAILED, "This recording is in %s. This car can only show H.264. The camera may have a setting for it.", clip_codec);
+  else if (r == CLIP_KIND) say(CAM_FAILED, "This recording cannot be read. The camera may not have finished it yet.");
+  else if (r == CLIP_MISSING) say(CAM_FAILED, "The camera has not got this recording any more.");
+  else say(CAM_FAILED, "The recording does not come. Is the camera still on?");
+}
+
+static void worker(void)
+{
+  u32 seen = pl_ticks();
+  char t[20];
+  int fails = 0;
+  if (pl_load(t, sizeof t)) parse_ip(t, &saved);
+  net_stop = stop;
+  for (;;) {
+    int what = 0, v = 0;
+    if (!shown) { pl_sleep(100); continue; }
+    pl_lock();
+    if (wishes != served) { what = wish.what; v = wish.value; served = wishes; }
+    pl_unlock();
+    if (what) { video_stop(); fails = 0; }
+    if (what == DO_FIND || what == DO_ADDRESS) {
+      if (what == DO_ADDRESS) {
+        saved = (u32)v;
+        fmt(t, sizeof t, "%u.%u.%u.%u", saved >> 24, saved >> 16 & 255, saved >> 8 & 255, saved & 255);
+        pl_save(saved ? t : "");
+      }
+      where = 0; pl_lock(); listed = more = 0; cam_files_new++; pl_unlock();
+      say(CAM_LOOKING, "");
+    }
+    if (!where) { find_it(); if (!where) again(1500); seen = pl_ticks(); continue; }
+    if (what == DO_LIVE) {
+      for (lens = v & 1; ; ) {
+        watch();
+        if (shown || wishes != served) break;          /* the app was put away: the picture comes back with it */
+        video_stop();
+        while (!shown && wishes == served) pl_sleep(100);
+      }
+    }
+    else if (what == DO_CLIP) play(v);
+    else if (what == DO_STOP) say(CAM_READY, "");
+    else if (what == DO_FOLDER) { int same = folder == (v & 3); folder = v & 3; if (numbered && all_listed && !same) { cam_files_new++; say(CAM_READY, ""); } else show_list(0); }
+    else if (what == DO_MORE && more) show_list(more);
+    else if (state == CAM_READY && unlisted) show_list(0);
+    else if ((state == CAM_READY || state == CAM_FAILED || state == CAM_ENDED) && pl_ticks() - seen > 8000) {      /* still there? */
+      if (numbered ? number(3016) : question("getdeviceattr")) fails = 0;
+      else if (!stop() && ++fails >= 3) { fails = 0; video_stop(); where = 0; pl_lock(); listed = more = 0; cam_files_new++; pl_unlock(); say(CAM_LOOKING, "The camera is gone."); }
+      seen = pl_ticks();
+    }
+    else pl_sleep(50);
+    if (what) seen = pl_ticks();
+  }
+}
+
+/* ---- for the page ---- */
+static int quoted(char *o, int cap, const char *t)
+{
+  int n = 0;
+  if (cap < 4) return 0;
+  o[n++] = '"';
+  for (; *t && n < cap - 4; t++) { if (*t == '"' || *t == '\\') o[n++] = '\\'; o[n++] = (u8)*t < 32 ? ' ' : *t; }
+  o[n++] = '"'; o[n] = 0;
+  return n;
+}
+int cam_status(char *o, int cap)
+{
+  int n, s;
+  pl_lock();
+  s = state == CAM_OPENING && rtsp_playing && es_given ? CAM_LIVE : state;
+  n = fmt(o, cap, "{\"state\":%d,\"numbered\":%d,\"ip\":\"", s, numbered);
+  if (where) n += fmt(o + n, cap - n, "%u.%u.%u.%u", where >> 24, where >> 16 & 255, where >> 8 & 255, where & 255);
+  n += fmt(o + n, cap - n, "\",\"lenses\":%d,\"lens\":%d,\"folder\":%d,\"more\":%d,\"begun\":%d,\"paused\":%d,\"pos\":%d,\"len\":%d,\"w\":%d,\"h\":%d,\"model\":", lenses, lens, folder, more, clip_begun, clip_pause, clip_pos / 1000, clip_len / 1000, es_w, es_h);
+  n += quoted(o + n, cap - n, model);
+  n += fmt(o + n, cap - n, ",\"note\":");
+  n += quoted(o + n, cap - n, note);
+  n += fmt(o + n, cap - n, "}");
+  pl_unlock();
+  return n;
+}
+int cam_files(char *o, int cap)
+{
+  int n = fmt(o, cap, "[");
+  pl_lock();
+  for (int i = 0; i < listed && n < cap - 300; i++) {
+    const entry *e = &list[i];
+    if (e->dir != folder) continue;
+    n += fmt(o + n, cap - n, n > 1 ? ",[" : "[");
+    n += quoted(o + n, cap - n, e->path);
+    n += fmt(o + n, cap - n, ",\"%s\",%d,%d,%d]", e->when, e->kb, e->photo, e->rear);
+  }
+  pl_unlock();
+  n += fmt(o + n, cap - n, "]");
+  return n;
+}
+
+void cam_start(void) { pl_thread(worker); }
