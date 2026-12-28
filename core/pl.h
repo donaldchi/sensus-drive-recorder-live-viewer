@@ -16,6 +16,7 @@ int pl_connect(u32 ip, int port, u32 ms, int *error);  /* a socket, or PL_BAD */
 int pl_send(int s, const void *p, u32 n);              /* 0: all of it has gone */
 int pl_recv(int s, void *p, u32 n, u32 ms);            /* how many; 0: the other side has closed; PL_LATER: nothing came within ms */
 void pl_close(int s);
+u32 pl_local_ip(int s);                                /* this unit's address on the connection; 0: not known */
 int pl_load(char *out, int cap);                       /* the camera's address, as it was saved; 0: none */
 void pl_save(const char *text);
 #ifdef __cplusplus

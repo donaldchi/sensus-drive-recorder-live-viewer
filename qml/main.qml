@@ -41,9 +41,9 @@ Item {
     function close() { watching = 0; command(4, 0) }
     function two(n) { return (n < 10 ? "0" : "") + n }
     function clock(s) { return Math.floor(s / 60) + ":" + two(s % 60) }
-    function day(w) { return w ? Number(w.substr(6, 2)) + " " + ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(w.substr(4, 2))] : "" }
+    function day(w) { return w ? Number(w.substr(4, 2)) + "月" + Number(w.substr(6, 2)) + "日" : "" }
     function time(w) { return w ? w.substr(8, 2) + ":" + w.substr(10, 2) + ":" + w.substr(12, 2) : "" }
-    function small(path) { return cam.numbered ? web(path.replace(/\.[^.\/]*$/, ".THM")) : web("/app/getthumbnail?file=" + path) }
+    function small(path) { return cam.dr2 ? "" : cam.numbered ? web(path.replace(/\.[^.\/]*$/, ".THM")) : web("/app/getthumbnail?file=" + path) }
     function web(path) { return "http://" + cam.ip + (path.charAt(0) === "/" ? "" : "/") + path }
 
     // where the picture goes
@@ -73,15 +73,16 @@ Item {
                 visible: text !== ""
                 width: parent.width - 72; x: 36; y: plane.video || plane.state_ === 0 ? (parent.height - height) / 2 : 60
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; color: "#ffffff"; font.pixelSize: 30
-                text: plane.state_ === 0 ? (plane.cam.note || "Looking for the dashcam. Connect the car to its Wi-Fi.") : plane.watching === 3 ? "Tap to see the photo."
-                    : plane.video ? (plane.state_ === 6 ? plane.cam.note : plane.state_ === 2 || (plane.state_ === 4 && !plane.cam.begun) ? "One moment" : "") : (plane.cam.model || "Dashcam")
+                text: plane.state_ === 0 ? (plane.cam.note || "ドラレコを探しています。車の Wi-Fi をドラレコ（Volvo_…）につないでください。") : plane.watching === 3 ? "タップして写真を見る"
+                    : plane.video ? (plane.state_ === 6 ? plane.cam.note : plane.state_ === 2 || (plane.state_ === 4 && !plane.cam.begun) ? "お待ちください" : "") : (plane.cam.model || "ドラレコ") + (plane.cam.rec === "recording" ? "
+● 録画中" : "")
             }
             MouseArea { anchors.fill: parent; onClicked: plane.fullScreenAsked() }
             Row {
                 visible: !plane.watching && plane.state_ !== 0
                 anchors.horizontalCenter: parent.horizontalCenter; y: 170; spacing: 24
-                Btn { objectName: "tileLive"; width: 280; height: 110; on: true; text: "Live"; onTapped: plane.live(plane.cam.lens || 0) }
-                Btn { width: 280; height: 110; text: "Recordings"; onTapped: plane.fullScreenAsked() }
+                Btn { objectName: "tileLive"; visible: !plane.cam.dr2; width: 280; height: 110; on: true; text: "ライブ"; onTapped: plane.live(plane.cam.lens || 0) }
+                Btn { width: 280; height: 110; on: !!plane.cam.dr2; text: "録画を見る"; onTapped: plane.fullScreenAsked() }
             }
         }
 
@@ -89,13 +90,15 @@ Item {
         Item {
             visible: plane.full && plane.state_ === 0 && !plane.typing
             anchors.fill: parent
-            Text { x: 36; y: 220; width: parent.width - 72; horizontalAlignment: Text.AlignHCenter; color: "#ffffff"; font.pixelSize: 40; text: "Looking for the dashcam" }
+            Text { x: 36; y: 220; width: parent.width - 72; horizontalAlignment: Text.AlignHCenter; color: "#ffffff"; font.pixelSize: 40; text: "ドラレコを探しています" }
             Text {
                 objectName: "says"
                 x: 60; y: 300; width: parent.width - 120; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; color: "#b9c0c8"; font.pixelSize: 28
-                text: (plane.cam.note ? plane.cam.note + "\n\n" : "") + "Turn on the dashcam's Wi-Fi, and connect the car to it in the car's own Wi-Fi settings. The car has no internet over Wi-Fi meanwhile."
+                text: (plane.cam.note ? plane.cam.note + "\n\n" : "") + "車の設定の Wi-Fi で、ドラレコ（DR2 なら Volvo_…）につないでください。そのあいだ、車は Wi-Fi でインターネットに接続できません。
+
+ドラレコに同時につなげるのは 1 台だけです。スマホやナビがつながっていたら外してください。"
             }
-            Btn { objectName: "type"; anchors.horizontalCenter: parent.horizontalCenter; y: 640; width: 340; text: "Type its address"; onTapped: plane.typing = true }
+            Btn { objectName: "type"; anchors.horizontalCenter: parent.horizontalCenter; y: 640; width: 340; text: "アドレスを入力"; onTapped: plane.typing = true }
         }
         Address { visible: plane.full && plane.typing; anchors.fill: parent; onBack: plane.typing = false; onDone: { plane.typing = false; plane.command(9, ip) } }
 
@@ -104,20 +107,20 @@ Item {
             objectName: "browse"
             visible: plane.full && plane.state_ !== 0 && !plane.watching && !plane.typing
             anchors.fill: parent
-            Text { x: 24; y: 24; width: 400; elide: Text.ElideRight; color: "#ffffff"; font.pixelSize: 34; text: plane.cam.model || "Dashcam" }
-            Btn { objectName: "live"; x: parent.width - width - 20; y: 12; width: 220; on: true; text: "Live"; onTapped: plane.live(plane.cam.lens || 0) }
+            Text { x: 24; y: 24; width: 400; elide: Text.ElideRight; color: "#ffffff"; font.pixelSize: 34; text: (plane.cam.model || "ドラレコ") + (plane.cam.rec === "recording" ? "  ● 録画中" : "") }
+            Btn { objectName: "live"; visible: !plane.cam.dr2; x: parent.width - width - 20; y: 12; width: 220; on: true; text: "ライブ"; onTapped: plane.live(plane.cam.lens || 0) }
             Row {
                 x: 20; y: 104; spacing: 9
                 Repeater {
-                    model: plane.cam.numbered ? ["Driving", "Events", "Parking", "Photos"] : ["Driving", "Locked", "Parking", "Events"]
-                    Btn { width: (app.width - 67) / 4; height: 66; on: plane.cam.folder === index; text: modelData; onTapped: { rows.positionViewAtBeginning(); plane.command(7, index) } }
+                    model: plane.cam.dr2 ? ["常時録画", "イベント", "駐車中"] : plane.cam.numbered ? ["走行", "イベント", "駐車", "写真"] : ["走行", "保護", "駐車", "イベント"]
+                    Btn { width: (app.width - 40 - 9 * (count - 1)) / count; property int count: plane.cam.dr2 ? 3 : 4; height: 66; on: plane.cam.folder === index; text: modelData; onTapped: { rows.positionViewAtBeginning(); plane.command(7, index) } }
                 }
             }
             Text {
                 objectName: "empty"
                 visible: plane.list.length === 0
                 x: 60; y: 380; width: parent.width - 120; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; color: "#b9c0c8"; font.pixelSize: 30
-                text: plane.state_ === 2 ? "One moment" : plane.cam.note || "Nothing here."
+                text: plane.state_ === 2 ? "お待ちください" : plane.cam.note || "録画はありません。"
             }
             ListView {
                 id: rows
@@ -132,12 +135,12 @@ Item {
                         Image { anchors.fill: parent; asynchronous: true; fillMode: Image.PreserveAspectCrop; sourceSize.width: 156; clip: true; source: f[0] && plane.cam.ip ? plane.small(f[0]) : "" }
                     }
                     Text { x: 184; y: 14; color: "#ffffff"; font.pixelSize: 32; text: plane.time(f[1]) || f[0].split("/").pop() }
-                    Text { x: 184; y: 60; color: "#b9c0c8"; font.pixelSize: 24; text: plane.day(f[1]) + "   " + (f[4] ? "Rear" : "Front") + (f[3] ? "   Photo" : f[2] ? "   " + Math.round(f[2] / 1024) + " MB" : "") }
+                    Text { x: 184; y: 60; color: "#b9c0c8"; font.pixelSize: 24; text: plane.day(f[1]) + "   " + (f[4] ? "リア" : "フロント") + (f[3] ? "   写真" : f[2] ? "   " + Math.round(f[2] / 1024) + " MB" : "") }
                     MouseArea { id: tap; anchors.fill: parent; onClicked: plane.open(index) }
                 }
                 footer: Item {
                     width: rows.width; height: plane.cam.more ? 100 : 12
-                    Btn { objectName: "more"; visible: plane.cam.more > 0; anchors.centerIn: parent; width: 300; can: plane.state_ !== 2; text: "Older ones"; onTapped: plane.command(8, 0) }
+                    Btn { objectName: "more"; visible: plane.cam.more > 0; anchors.centerIn: parent; width: 300; can: plane.state_ !== 2; text: "さらに古い録画"; onTapped: plane.command(8, 0) }
                 }
             }
         }
@@ -147,11 +150,11 @@ Item {
             objectName: "watch"
             visible: plane.full && plane.watching > 0
             anchors.fill: parent
-            Btn { objectName: "back"; x: 12; y: 8; width: 140; height: 64; text: "Back"; onTapped: plane.close() }
+            Btn { objectName: "back"; x: 12; y: 8; width: 140; height: 64; text: "戻る"; onTapped: plane.close() }
             Text {
                 objectName: "title"
                 x: 172; y: 20; width: parent.width - 190; elide: Text.ElideRight; color: "#ffffff"; font.pixelSize: 32
-                text: plane.watching === 1 ? "Live" : plane.item ? plane.day(plane.item[1]) + "  " + plane.time(plane.item[1]) + "  " + (plane.item[4] ? "Rear" : "Front") : ""
+                text: plane.watching === 1 ? "ライブ" : plane.item ? plane.day(plane.item[1]) + "  " + plane.time(plane.item[1]) + "  " + (plane.item[4] ? "リア" : "フロント") : ""
             }
             Rectangle {
                 y: 80; width: parent.width; height: 500; color: "#000000"
@@ -166,15 +169,15 @@ Item {
                 Text {
                     objectName: "wait"
                     anchors.centerIn: parent; width: parent.width - 80; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; color: "#ffffff"; font.pixelSize: 30
-                    text: plane.watching === 3 ? "" : plane.state_ === 6 ? plane.cam.note : plane.state_ === 2 || (plane.state_ === 4 && !plane.cam.begun) ? "One moment" : ""
+                    text: plane.watching === 3 ? "" : plane.state_ === 6 ? plane.cam.note : plane.state_ === 2 || (plane.state_ === 4 && !plane.cam.begun) ? "お待ちください" : ""
                 }
             }
             Row {
                 visible: plane.watching === 1
                 anchors.horizontalCenter: parent.horizontalCenter; y: 620; spacing: 20
-                Btn { visible: plane.cam.lenses > 1; width: 220; height: 96; on: !plane.cam.lens; text: "Front"; onTapped: plane.live(0) }
-                Btn { objectName: "rear"; visible: plane.cam.lenses > 1; width: 220; height: 96; on: plane.cam.lens === 1; text: "Rear"; onTapped: plane.live(1) }
-                Btn { visible: plane.state_ === 6; width: 220; height: 96; text: "Try again"; onTapped: plane.live(plane.cam.lens) }
+                Btn { visible: plane.cam.lenses > 1; width: 220; height: 96; on: !plane.cam.lens; text: "フロント"; onTapped: plane.live(0) }
+                Btn { objectName: "rear"; visible: plane.cam.lenses > 1; width: 220; height: 96; on: plane.cam.lens === 1; text: "リア"; onTapped: plane.live(1) }
+                Btn { visible: plane.state_ === 6; width: 220; height: 96; text: "もう一度"; onTapped: plane.live(plane.cam.lens) }
             }
             Item {
                 visible: plane.watching === 2
@@ -184,22 +187,22 @@ Item {
                 Rectangle { x: 40; y: 40; width: parent.width - 80; height: 10; radius: 5; color: "#3a3f46" }
                 Rectangle { x: 40; y: 40; width: (parent.width - 80) * bar.at; height: 10; radius: 5; color: "#4d9fe0" }
                 Rectangle { x: 40 + (parent.width - 80) * bar.at - 16; y: 29; width: 32; height: 32; radius: 16; color: "#ffffff"; visible: plane.cam.len > 0 }
-                MouseArea { id: grip; objectName: "grip"; x: 40; width: parent.width - 80; height: 90; enabled: plane.cam.len > 0 && plane.state_ === 4; onReleased: plane.command(6, Math.round(bar.at * plane.cam.len * 1000)) }
-                Text { x: 40; y: 72; color: "#b9c0c8"; font.pixelSize: 26; text: plane.clock(grip.pressed ? Math.round(bar.at * plane.cam.len) : plane.cam.pos || 0) }
+                MouseArea { id: grip; objectName: "grip"; x: 40; width: parent.width - 80; height: 90; enabled: plane.cam.len > 0 && plane.state_ === 4 && !plane.cam.dr2; onReleased: plane.command(6, Math.round(bar.at * plane.cam.len * 1000)) }
+                Text { x: 40; y: 72; color: "#b9c0c8"; font.pixelSize: 26; text: (plane.cam.dr2 ? "再生 " : "") + plane.clock(grip.pressed ? Math.round(bar.at * plane.cam.len) : plane.cam.pos || 0) }
                 Text { anchors.right: parent.right; anchors.rightMargin: 40; y: 72; color: "#b9c0c8"; font.pixelSize: 26; text: plane.cam.len > 0 ? plane.clock(plane.cam.len) : "" }
             }
             Row {
                 visible: plane.watching > 1
                 anchors.horizontalCenter: parent.horizontalCenter; y: 730; spacing: 14
-                Btn { objectName: "older"; width: 160; height: 96; can: plane.chosen + 1 < plane.list.length; text: "Older"; onTapped: plane.open(plane.chosen + 1) }
-                Btn { visible: plane.watching === 2; width: 100; height: 96; can: plane.state_ === 4 && plane.cam.len > 0; text: "-10"; onTapped: plane.command(6, Math.max(0, plane.cam.pos - 10) * 1000) }
+                Btn { objectName: "older"; width: 160; height: 96; can: plane.chosen + 1 < plane.list.length; text: "前の録画"; onTapped: plane.open(plane.chosen + 1) }
+                Btn { visible: plane.watching === 2 && !plane.cam.dr2; width: 100; height: 96; can: plane.state_ === 4 && plane.cam.len > 0; text: "-10"; onTapped: plane.command(6, Math.max(0, plane.cam.pos - 10) * 1000) }
                 Btn {
-                    objectName: "pause"; visible: plane.watching === 2; width: 150; height: 96; on: true
-                    text: plane.state_ > 4 ? "Again" : plane.cam.paused ? "Play" : "Pause"
+                    objectName: "pause"; visible: plane.watching === 2 && (!plane.cam.dr2 || plane.state_ > 4); width: 150; height: 96; on: true
+                    text: plane.state_ > 4 ? "もう一度" : plane.cam.paused ? "再生" : "一時停止"
                     onTapped: if (plane.state_ > 4) plane.open(plane.chosen); else plane.command(5, plane.cam.paused ? 0 : 1)
                 }
-                Btn { visible: plane.watching === 2; width: 100; height: 96; can: plane.state_ === 4 && plane.cam.len > 0; text: "+10"; onTapped: plane.command(6, (plane.cam.pos + 10) * 1000) }
-                Btn { objectName: "newer"; width: 160; height: 96; can: plane.chosen > 0; text: "Newer"; onTapped: plane.open(plane.chosen - 1) }
+                Btn { visible: plane.watching === 2 && !plane.cam.dr2; width: 100; height: 96; can: plane.state_ === 4 && plane.cam.len > 0; text: "+10"; onTapped: plane.command(6, (plane.cam.pos + 10) * 1000) }
+                Btn { objectName: "newer"; width: 160; height: 96; can: plane.chosen > 0; text: "次の録画"; onTapped: plane.open(plane.chosen - 1) }
             }
         }
     }

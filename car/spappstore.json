@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "name": "donaldchi のドラレコアプリ",
+  "discoverable": false,
+  "apps": [
+    {
+      "id": "0x000000C7",
+      "name": "DR2 Viewer",
+      "version": "0.1.0",
+      "versionCode": 1,
+      "summary": "ボルボ純正ドラレコ DR2 の録画を Sensus で見る（試作）。先に車の Wi-Fi をドラレコ（Volvo_…）につないでください。",
+      "author": "donaldchi",
+      "url": "packages/0x000000C7-0.1.0.zip",
+      "size": 79909,
+      "sha256": "33138b938fccd45c369dcc9900e7eafafd0842304940558e55e2411dc719e42c",
+      "ihu": [
+        "3.2"
+      ]
+    }
+  ]
+}

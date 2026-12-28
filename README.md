@@ -1,73 +1,59 @@
-# Dashcam for the Sensus
+# DR2 Viewer for the Sensus
 
-Shows a Wi-Fi dashcam on a Volvo Sensus head unit: the live picture, and the recordings on its card. For cameras that are made for the app Viidure or one of its sister apps, such as GoCam!.
+ボルボ純正ドライブレコーダー「**ドライブレコーダー アドバンス DR2**」（Thinkware DR2-F）の録画を、Sensus（IHU 3.2）の画面で見るためのアプリです。
+[nis057489/sensusdashcam](https://github.com/nis057489/sensusdashcam)（GPL-2.0）をもとに、DR2 との通信を加え、画面を日本語にしました。
 
-**0.1.1-beta.** It opens in a car, but has not shown a camera there yet. Its code for the camera was tried on a PC with a real Philips 106S: the list, live and recordings. The rest was tested against a pretended camera, and in an emulator of the unit's processor.
-
-| Recordings | A recording | Live |
-|---|---|---|
-| ![](docs/recordings.png) | ![](docs/recording.png) | ![](docs/live.png) |
+**0.1.0（試作）** まだ車では動かしていません。DR2 との通信手順は MacBook から実物の DR2 で確かめ、アプリ自体は「にせ DR2」を相手にした PC 上のテストで確かめています。
 
 > [!CAUTION]
-> Installing unofficial software can permanently damage your car's head unit. You use this entirely at your own risk. Do not watch recordings while driving: in many places it is against the law.
+> 非公式のソフトを入れると、ヘッドユニットを壊すおそれがあります。すべて自己責任でお使いください。**運転中に録画を見ないでください。**
 
-## Will it work with my camera?
+## できること・できないこと
 
-Connect a computer to the dashcam's Wi-Fi and run
+| | |
+|---|---|
+| 録画の一覧（常時録画・イベント・駐車中） | ✅ |
+| 録画の再生（H.264、1920x1080） | ✅ 車のハードウェアデコーダーで再生します。早送り・一時停止はできません |
+| ライブ映像 | ❌ DR2 のライブ映像は H.265 で、車のデコーダーは H.264 だけのため、まだ表示できません |
+| ドラレコの設定変更・録画の停止・削除 | ❌ しません。送る命令は、接続・状態の取得・一覧・再生に必要なものだけです（`core/dr2.c` の `allowed`） |
 
-```sh
-python3 tools/probe.py
+## 使い方
+
+1. 車の **設定 → Wi-Fi** で、ドラレコの Wi-Fi（`Volvo_…`）につなぎます。そのあいだ、車は Wi-Fi でインターネットに接続できません。
+2. **DR2 Viewer** を開くと、ドラレコ（192.168.42.1）を見つけて、録画の一覧を表示します。
+3. 録画をタップすると再生します。
+4. 終わったら、Wi-Fi を元のネットワークに戻します。
+
+- **ドラレコに同時につなげるのは 1 台だけです。** スマホやナビがドラレコの Wi-Fi に自動でつながらないようにしておいてください。
+- 一覧の取得と再生のあいだ、ドラレコは「ファイル用のモード」になり、録画ファイルがそこで区切られます。アプリを閉じる・隠す・一覧に戻ると、通常の録画モードに戻します。アプリが急に終わっても、ドラレコは約 25 秒後に自分で通常の状態に戻ります。
+- 同じ録画を続けて 2 回は再生できないことがあります（DR2 の仕様）。そのときは別の録画を選んでから戻ってください。
+
+## 記録（ログ）
+
+USB メモリに空のフォルダ `DR2-logs` を作って差し、アプリを 1 分ほど開いておくと、ログがコピーされます。`[dr2]` の行がドラレコとのやり取りです。Wi-Fi のパスワードなどはログに書きません。
+
+## 入れ方（Homebrew）
+
+Homebrew の **Repositories → Add repository** に次を入力します。
+
+```
+github.com/donaldchi/sensus-drive-recorder-live-viewer/tree/main/car
 ```
 
-It needs only Python, changes no setting, and writes `dashcam-report.txt`. What the app needs:
+## ビルドとテスト
 
-* **Commands of the kind `/app/getproductinfo`, or numbered ones, `/?custom=1&cmd=3012`** (Novatek; the Philips 106S has these). Some cameras for the same phone apps speak another language, for example on port 8081. Those do not work.
-* **H.264**, live and in the recordings. The car has no decoder for H.265. Many cameras have a setting for it.
-* Recordings as `.ts` or `.mp4`.
-* **Wi-Fi on 2.4 GHz.** The one XC40 that this was tried in does not list 5 GHz networks, although Volvo's manual says 2.4 or 5 GHz. The Philips 106S has 5 GHz only, with no setting for it, so that car cannot connect to it. `tools/wifi-test.sh` shows what your car lists: it broadcasts test networks from a Linux laptop, one after another.
-
-## Using it
-
-1. Turn on the dashcam's Wi-Fi, and connect the car to it in the car's own Wi-Fi settings. The car has no internet over Wi-Fi meanwhile.
-2. Open **Dashcam**. It tries the addresses that such cameras usually have. If yours has another one, tap *Type its address*.
-3. *Live*, or tap a recording. *Locked*, *Parking* and *Events* are the camera's other folders; not every camera has them.
-
-A camera with numbered commands has *Events* and *Photos* instead of *Locked* and *Events*. Such a camera **stops recording when it is asked for its list**. The app asks once, when it finds the camera, and again when you tap the folder that is already open, and tells it at once to go on: about three to six seconds are not recorded each time.
-
-There is no sound. Nothing on the camera is changed or deleted, and apart from that it goes on recording; with two lenses on one live picture, *Rear* switches the lens that it sends live.
-
-## Not known yet
-
-* Whether the car lets an app reach the dashcam at all. Apps are not on the Wi-Fi themselves: the car's modem is between them.
-* Whether the car stays on a Wi-Fi that has no internet.
-* How well large recordings play. Pictures wider than 1100 dots are taken over at half their size, wider than 2800 at a quarter. The largest size that the car's decoder takes is not known. The Philips 106S records in 3840 x 2160 only, which may be too much; its live picture has 640 x 360.
-
-The log says how all of this went: make an empty folder `Dashcam-logs` on a USB stick, and leave the stick in for a minute with the app open. `[find]` lines have the number of the error for each address: 10013 is the unit's firewall, 10060 no answer.
-
-## Building and testing
-
-IHU 3.2 only, as the program is built for its processor.
+IHU 3.2 専用です。
 
 ```sh
 pip install ziglang==0.17.1 pillow "unicorn>=2" PySide6-Essentials
-python build.py                    # build/pkg
-python build.py usb FN 32218469    # build/usb: the VBF for a stick. Letters higher than any before; the car's own part number
-python tests/test_host.py          # the camera's protocol and the player; needs ffmpeg and clang
-python tests/test_unit.py          # the program for the car in an ARM emulator
-python tests/test_page.py          # the page; writes docs/*.png
+python build.py                    # build/pkg: 車に入るアプリのフォルダ
+python tests/test_host.py          # 通信と再生のテスト（ffmpeg と clang が必要。Linux / WSL / macOS）
+python tests/test_unit.py          # 車用のプログラムを ARM エミュレーターで
 ```
 
-`python tests/fakecam.py build/clips --live build/clips/live.h264` is the pretended camera by itself.
+`python tests/fakedr2.py build/clips/live.h264` で、にせ DR2 を単独で動かせます。DR2 の通信手順は [docs/DR2.md](docs/DR2.md) にまとめています。
+もとの Dashcam の説明は [docs/README-upstream.md](docs/README-upstream.md) です。
 
-| Folder | What |
-|---|---|
-| `core/cam.c` | finds the camera, lists, decides what is done |
-| `core/http.c`, `rtsp.c`, `clip.c`, `es.c`, `json.c` | the web server, the live picture, the player, H.264, the answers |
-| `core/video.c`, `screen.c`, `log.c`, `pl_ihu.c` | the unit: its decoder, drawing, the log, sockets and firewall |
-| `view/`, `qml/` | the window and the page |
+## ライセンス
 
-## Thanks
-
-What these cameras understand is known from [GKUview](https://github.com/pukikiko/GKUview), [CabCam](https://github.com/reach-abay/Dashcam-App), [ha-dashcam-sync](https://github.com/adamstoffel/ha-dashcam-sync), [DashGo Desktop](https://github.com/VinnyMo/dashgo-desktop) and [EasyDashcam](https://github.com/juanmespina/EasyDashcam). None of their code is in here.
-
-GPL 2.0, see [NOTICE.txt](NOTICE.txt). The build tools in `ihu/` are under their [own licence](ihu/LICENSE.md): noncommercial use only.
+GPL-2.0（`LICENSE`）。`ihu/` は PolyForm Noncommercial 1.0.0 と MIT です（`ihu/LICENSE.md`、`ihu/openihu/LICENSE`）。詳しくは `NOTICE.txt`。

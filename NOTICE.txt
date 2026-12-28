@@ -1,3 +1,12 @@
+DR2 Viewer for the Sensus | Personal, noncommercial project
+Experimental. Not affiliated with Volvo, Thinkware or any maker of cameras.
+
+Based on Dashcam for the Sensus by nis057489 (https://github.com/nis057489/sensusdashcam, GPL-2.0), version 0.1.1-beta.
+Added here in December 2026 by donaldchi: Volvo DR2 (Thinkware DR2-F, Ambarella) support - its JSON commands on port 7878, its file list on
+port 8787 and its recordings over RTSP - and a Japanese page. What the DR2 understands was learned by watching what Volvo's own phone app sends
+to the user's own camera; none of that app's code is in here.
+
+---- Dashcam for the Sensus ----
 Dashcam for the Sensus | Personal, noncommercial project
 Experimental. Not affiliated with Volvo, Philips, Viidure, GoCam! or any maker of cameras.
 

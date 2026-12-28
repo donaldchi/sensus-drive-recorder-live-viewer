@@ -56,13 +56,13 @@ picture("address")
 assert tap("save") == [(9, 0xC0A80001 - (1 << 32))], asked
 status(state=1); root.setProperty("files", json.dumps(FILES)); picture("recordings")
 assert find("rows").property("count") == 21
-assert tap(text="Events") == [(7, 3)]
+assert tap(text="イベント") == [(7, 3)]
 status(more=100); f = find("rows"); f.setProperty("contentY", f.property("contentHeight") - f.height()); app.processEvents()
 assert tap("more") == [(8, 0)]
 f.setProperty("contentY", 0); app.processEvents()
 assert tap(text="10:59:00") == [(3, 0)] and (20, 10 << 16 | 136) in asked and (21, 748 << 16 | 500) in asked, asked
 status(state=4, begun=1, pos=21, len=60); picture("recording")
-assert "Rear" in find("title").property("text")
+assert "リア" in find("title").property("text")
 assert tap("pause") == [(5, 1)]
 status(paused=1); assert tap("pause") == [(5, 0)]; status(paused=0)
 assert tap(text="+10") == [(6, 31000)]
@@ -75,7 +75,7 @@ status(state=1, note="")
 assert tap("live") == [(2, 0)]
 status(state=3); picture("live")
 assert tap("rear") == [(2, 1)]
-tap("back"); status(state=1, numbered=1); QTest.qWait(80); assert tap(text="Photos") == [(7, 3)]; assert tap(text="Driving") == [(7, 0)]
+tap("back"); status(state=1, numbered=1); QTest.qWait(80); assert tap(text="写真") == [(7, 3)]; assert tap(text="走行") == [(7, 0)]
 status(numbered=0); tap("live"); status(state=3)
 place(3); assert root.property("box") == "8 499 748 397", root.property("box")
 picture("tile_live")

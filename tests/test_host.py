@@ -16,6 +16,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import clips  # noqa: E402
 import fakecam  # noqa: E402
+import fakedr2  # noqa: E402
 
 OUT = os.path.join(ROOT, "build", "host")
 FIND, LIVE, CLIP, STOP, PAUSE, JUMP, FOLDER, MORE, ADDRESS, SHOWN = range(1, 11)
@@ -25,7 +26,7 @@ PORT = {}
 
 def build():
     os.makedirs(OUT, exist_ok=True)
-    src = [os.path.join(ROOT, "core", f + ".c") for f in "util json http es rtsp clip cam".split()]
+    src = [os.path.join(ROOT, "core", f + ".c") for f in "util json http es rtsp clip dr2 cam".split()]
     cc = os.environ.get("CC", "clang")
     subprocess.run([cc, "-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-fshort-wchar", *([] if cc == "gcc" else ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]), "-o", OUT + "/host", HERE + "/pl_pc.c", *src, "-lpthread"], check=True)
 
@@ -117,7 +118,7 @@ def jump_mp4(): jump("jump_mp4", ORDER[3])
 def cannot():
     s, _, _, _, _ = go("cannot", (0, 0, 1000), *[(CLIP, nr(ORDER[i]), 900) for i in (5, 6, 7, 0)], (STOP, 0, 200))
     assert [x["state"] for x in s[1:]] == [FAILED] * 4 + [READY], s
-    assert "H.265" in s[1]["note"] and "H.265" in s[2]["note"] and "AVI" in s[3]["note"] and "cannot be read" in s[4]["note"], s
+    assert "H.265" in s[1]["note"] and "H.265" in s[2]["note"] and "AVI" in s[3]["note"] and "読めません" in s[4]["note"], s
 def live():
     s, _, out, log, c = go("live", (0, 0, 1000), (LIVE, 0, 3000), (LIVE, 1, 2000), (STOP, 0, 500))
     a, b = frames(clips.TO + "/live.h264"), frames(out)
@@ -171,7 +172,51 @@ def typed():
     s, _, _, _, _ = go("typed", (0, 0, 500), (ADDRESS, 0x0A090807, 2000), at="10.9.8.7"); assert s[1]["state"] == READY and s[1]["ip"] == "10.9.8.7", s
 
 
-STORIES = [lists, ts, ts_slices, mp4, mp4_front, mounted, no_range, breaks, breaks_mp4, extras, jump_ts, jump_mp4, cannot, live, numbered, numbered_mp4, numbered_live, hasty, hasty_away, stalled, live_h265, hidden, nobody, typed]
+# ---- the DR2 ----
+DR2 = "/tmp/SD0/cont_rec/REC_2026_12_28_"
+def go_dr2(name, *commands, **kw):
+    off = 20000 + 100 * PORT[name]
+    d = fakedr2.Dr2(clips.TO + "/live.h264", off, **kw)
+    out = "%s/%s.h264" % (OUT, name)
+    r = subprocess.run([OUT + "/host", out, *["%d %d %d" % x for x in commands]], capture_output=True, text=True, env=dict(os.environ, PORTS=str(off), CAMERA_AT="192.168.42.1"))
+    d.close()
+    if "-v" in sys.argv: print(r.stderr)
+    assert r.returncode == 0 and "ERROR a picture" not in r.stderr, r.stderr[-3000:]
+    assert not d.bad, d.bad                                               # nothing that could change how it records
+    lines = [json.loads(x) for x in r.stdout.splitlines()]
+    return lines[:-1], lines[-1], out, r.stderr, d
+def ids(d): return [i for i, _ in d.asked]
+def dr2_list():
+    s, f, _, log, d = go_dr2("dr2_list", (0, 0, 2000))
+    assert s[0]["state"] == READY and s[0]["dr2"] == 1 and s[0]["model"] == "DR2-F" and s[0]["lenses"] == 2 and s[0]["ip"] == "192.168.42.1" and s[0]["rec"] == "recording", s
+    assert [x[0] for x in f] == [DR2 + "17_43_21_F.MP4", DR2 + "17_42_21_F.MP4", DR2 + "17_42_21_R.MP4", DR2 + "17_41_21_F.MP4"], f
+    assert [x[4] for x in f] == [0, 0, 1, 0] and f[0][1] == "20261228174321", f
+    assert d.mode == "main" and ids(d)[:3] == [257, 2052, 261] and 2055 in ids(d) and ids(d).index(2054) > ids(d).index(1285), d.asked
+def dr2_play():
+    s, _, out, log, d = go_dr2("dr2_play", (0, 0, 2000), (CLIP, 0, 16000), (STOP, 0, 800))
+    a, b = frames(clips.TO + "/live.h264"), frames(out)
+    assert s[1]["state"] == ENDED and s[1]["pos"] >= 7 and s[2]["state"] == READY, s
+    assert len(b) >= len(a) - 3 and set(b) <= set(a), (len(a), len(b))
+    assert "RTSP TEARDOWN" in d.cam.asked and d.mode == "main" and not d.shut, (d.cam.asked, d.asked[-5:])
+def dr2_alive():
+    """the camera would end the session after 7 quiet seconds (the real one: 25): the app keeps it alive"""
+    s, _, _, _, d = go_dr2("dr2_alive", (0, 0, 2000), (0, 0, 14000), idle=7)
+    assert not d.shut and 2051 in ids(d) and s[1]["state"] == READY, (d.asked, s)
+def dr2_lost():
+    """the session ends on the camera's side: the app starts another"""
+    s, _, _, log, d = go_dr2("dr2_lost", (0, 0, 2000), (CLIP, 0, 500), (0, 0, 2500), idle=0.3)
+    assert d.shut and "ended the session" in log and ids(d).count(257) >= 2, (d.asked, log[-1500:])
+def dr2_hidden():
+    """put away: the camera goes back to how it was, and the session ends"""
+    s, _, _, _, d = go_dr2("dr2_hidden", (0, 0, 2000), (CLIP, 0, 1500), (SHOWN, 0, 2500))
+    assert s[1]["state"] == IS_CLIP and d.mode == "main" and ids(d)[-1] == 258, d.asked
+def dr2_live():
+    s, _, _, _, d = go_dr2("dr2_live", (0, 0, 2000), (LIVE, 1, 2500))
+    assert s[1]["state"] == FAILED and "H265" in s[1]["note"] and not d.rtsp_on and d.preview == "front", (s, d.asked)
+    assert (2049, "preview_rear") in d.asked and (2049, "rtsp;off") in d.asked, d.asked
+
+
+STORIES = [lists, ts, ts_slices, mp4, mp4_front, mounted, no_range, breaks, breaks_mp4, extras, jump_ts, jump_mp4, cannot, live, numbered, numbered_mp4, numbered_live, hasty, hasty_away, stalled, live_h265, hidden, nobody, typed, dr2_list, dr2_play, dr2_alive, dr2_lost, dr2_hidden, dr2_live]
 PORT.update({f.__name__: i for i, f in enumerate(STORIES)})
 
 if __name__ == "__main__":

@@ -234,7 +234,7 @@ private:
   /* five times a second: how things stand, if that has changed */
   void onBeat()
   {
-    static char now[1200], told[1200], list[192 * 1024];
+    static char now[2000], told[2000], list[192 * 1024];
     if (!video_came) onPicture();                      /* only where its signal could not be connected */
     if (beats++ % 4 || !root()) return;
     if (listed != cam_files_new) { listed = cam_files_new; cam_files(list, sizeof list); text("files", list); }
@@ -248,7 +248,12 @@ private:
   {
     static ushort_t wide[192 * 1024];
     int n = 0;
-    for (; t[n] && n < (int)(sizeof wide / sizeof *wide); n++) wide[n] = (unsigned char)t[n];
+    for (const unsigned char *u = (const unsigned char *)t; *u && n < (int)(sizeof wide / sizeof *wide); ) {      /* UTF-8: the notes are Japanese */
+      unsigned c = *u++;
+      if (c >= 0xE0 && c < 0xF0 && (u[0] & 0xC0) == 0x80 && (u[1] & 0xC0) == 0x80) { c = (c & 15) << 12 | (u[0] & 63u) << 6 | (u[1] & 63u); u += 2; }
+      else if (c >= 0xC0 && c < 0xE0 && (u[0] & 0xC0) == 0x80) { c = (c & 31) << 6 | (u[0] & 63u); u++; }
+      wide[n++] = (ushort_t)c;
+    }
     root()->setProperty(name, QVariant(QString::fromWCharArray(wide, n)));
   }
 

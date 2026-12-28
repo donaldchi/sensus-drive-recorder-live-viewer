@@ -9,6 +9,7 @@ typedef struct { int s, us; } span;
 static struct {
   int (*start)(WORD, void *); int (*error)(void); u32 (*socket)(int, int, int); int (*connect)(u32, const void *, int); int (*send)(u32, const void *, int, int);
   int (*recv)(u32, void *, int, int); int (*close)(u32); int (*select)(int, sockets *, sockets *, sockets *, const span *); int (*ioctl)(u32, long, u32 *); int (*option)(u32, int, int, void *, int *);
+  int (*name)(u32, void *, int *);
 } ws;
 static int ws_state;                                   /* 0 not begun, 1 there, -1 it cannot be had */
 static lock lk;
@@ -41,7 +42,7 @@ typedef char fw_check[sizeof(fw_condition) == 28 && sizeof(fw_filter) == 152 && 
 static const guid CONNECT_V4 = { 0xC38D57D1, 0x05A7, 0x4C33, { 0x90, 0x4F, 0x7F, 0xBC, 0xEE, 0xE6, 0x0E, 0x82 } };
 static const guid PROTOCOL = { 0x3971EF2B, 0x623E, 0x4F9A, { 0x8C, 0xB1, 0x6E, 0x79, 0xB8, 0x06, 0xB9, 0xA7 } };
 static const guid REMOTE_PORT = { 0xC35A604D, 0xD22B, 0x4E1A, { 0x91, 0xB4, 0x68, 0xF6, 0x74, 0xEE, 0x67, 0x4B } };
-static const guid OURS = { 0x7D0C5A3E, 0x91B4, 0x4C6F, { 0xA2, 0x18, 0x44, 0x41, 0x53, 0x48, 0x00, 0xE1 } };      /* the last byte is the app's PackageID: each app needs one of its own */
+static const guid OURS = { 0x7D0C5A3E, 0x91B4, 0x4C6F, { 0xA2, 0x18, 0x44, 0x41, 0x53, 0x48, 0x00, 0xC7 } };      /* the last byte is the app's PackageID: each app needs one of its own */
 
 static void permit(int port)
 {
@@ -49,7 +50,7 @@ static void permit(int port)
   static int done[8], n, failed;
   static DWORD (*add)(HANDLE, const fw_filter *, void *, u32 *);
   static const u32 MOST[2] = { 0xFFFFFFFF, 0xFFFFFFFF };
-  static wchar_t name[] = L"Dashcam";
+  static wchar_t name[] = L"DR2Viewer";
   u32 id[2] = { 0, 0 };
   DWORD r;
   if (failed) return;
@@ -94,7 +95,7 @@ static int begin(void)
   if (!d) return 0;
   ws.start = dll_function(d, "WSAStartup"); ws.error = dll_function(d, "WSAGetLastError"); ws.socket = dll_function(d, "socket"); ws.connect = dll_function(d, "connect");
   ws.send = dll_function(d, "send"); ws.recv = dll_function(d, "recv"); ws.close = dll_function(d, "closesocket"); ws.select = dll_function(d, "select");
-  ws.ioctl = dll_function(d, "ioctlsocket"); ws.option = dll_function(d, "getsockopt");
+  ws.ioctl = dll_function(d, "ioctlsocket"); ws.option = dll_function(d, "getsockopt"); ws.name = dll_function(d, "getsockname");
   if (!ws.start || !ws.error || !ws.socket || !ws.connect || !ws.send || !ws.recv || !ws.close || !ws.select || !ws.ioctl || !ws.option) return 0;
   int r = ws.start(0x0202, data);
   if (r) { LOGE("[net] WSAStartup: %d", r); return 0; }
@@ -144,6 +145,12 @@ int pl_recv(int s, void *p, u32 n, u32 ms)
   return r < 0 ? PL_BAD : r;
 }
 void pl_close(int s) { ws.close((u32)s); }
+u32 pl_local_ip(int s)
+{
+  address a; int n = sizeof a;
+  memset(&a, 0, sizeof a);
+  return ws.name && !ws.name((u32)s, &a, &n) ? __builtin_bswap32(a.ip) : 0;
+}
 
 /* ---- the address that was typed ---- */
 static void name(wchar_t *path) { wsprintfW(path, L"%scamera.txt", core->data); }

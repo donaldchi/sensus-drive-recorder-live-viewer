@@ -189,7 +189,7 @@ static int talk(u32 ip, const char *path, int port)
   r = ask("PLAY", base, extra, 1);
   if (r != 200) return r ? RTSP_REFUSED : RTSP_NONE;
   for (u32 told = pl_ticks(); turn(0, 6000) == 2; ) if (pl_ticks() - told > 20000) { told = pl_ticks(); ask("GET_PARAMETER", base, "", 0); }
-  if (net_stop && net_stop()) ask("TEARDOWN", base, "", 0);
+  ask("TEARDOWN", base, "", 0);                       /* also at the end: a DR2 gives a recording out again only after it */
   return RTSP_ENDED;
 }
 

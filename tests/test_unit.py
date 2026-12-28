@@ -17,7 +17,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-STORIES = ["live", "clip", "large", "numbered", "nobody", "refused"]
+STORIES = ["live", "clip", "large", "numbered", "nobody", "refused", "dr2"]
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES:
     with ThreadPoolExecutor(len(STORIES)) as pool:       # each story is a program of its own
         done = list(pool.map(lambda s: subprocess.run([sys.executable, __file__, s] + sys.argv[1:], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), STORIES))
@@ -406,15 +406,16 @@ uc.hook_add(UC_HOOK_CODE, on_call, begin=STUBS, end=STUBS + 0xEFFF)
 
 class Net:
     """ws2.dll: the camera's address is this PC, on ports of this story; nobody is anywhere else"""
-    AT, SHIFT, allowed, open_, error, tried = "192.168.169.1", 0, [], {}, 0, []
+    AT, SHIFT, allowed, open_, error, tried, DR2 = "192.168.169.1", 0, [], {}, 0, [], False      # DR2: a pretended DR2 is there too
 
     def connect():
         a = bytes(uc.mem_read(arg(1), 8)); family, port, ip = struct.unpack("<H", a[:2])[0], struct.unpack(">H", a[2:4])[0], socket.inet_ntoa(a[4:])
         assert family == 2; Net.tried.append(ip)
         if port not in Net.allowed or STORY == "refused": Net.error = 10013; return -1
         s = Net.open_[arg(0)]
-        if ip != Net.AT: Net.error = 10035; s[1] = "nobody"; return -1
-        s[0].connect(("127.0.0.1", port if port > 1024 else port + Net.SHIFT)); s[1] = "there"; Net.error = 10035; return -1
+        dr2 = port in (7878, 8787)
+        if ip != Net.AT or (dr2 and not Net.DR2): Net.error = 10035; s[1] = "nobody"; return -1
+        s[0].connect(("127.0.0.1", port + Net.SHIFT if port < 1024 or dr2 else port)); s[1] = "there"; Net.error = 10035; return -1
 
     def new(): h = handle("socket"); Net.open_[h] = [socket.socket(), ""]; return h
     def close(): Net.open_.pop(arg(0))[0].close(); return 0
@@ -433,7 +434,8 @@ class Net:
         try: return Net.open_[arg(0)][0].send(bytes(uc.mem_read(arg(1), arg(2))))
         except OSError: return -1
     def option(): w32(arg(3), 0); return 0
-    CALLS = {"WSAStartup": lambda: 0, "WSAGetLastError": lambda: Net.error, "socket": new, "connect": connect, "closesocket": close, "select": ready, "recv": recv, "send": send, "ioctlsocket": lambda: 0, "getsockopt": option}
+    def name(): uc.mem_write(arg(1), struct.pack("<HH", 2, 0) + socket.inet_aton("192.168.42.6") + bytes(8)); w32(arg(2), 16); return 0
+    CALLS = {"WSAStartup": lambda: 0, "WSAGetLastError": lambda: Net.error, "socket": new, "connect": connect, "closesocket": close, "select": ready, "recv": recv, "send": send, "ioctlsocket": lambda: 0, "getsockopt": option, "getsockname": name}
 
 
 def decode(d_):
@@ -545,7 +547,7 @@ def fits(name):
 def live():
     cam = start()
     check("the camera is found and its recordings are listed", until(state(1), 8000) and until(lambda: len(names_()) == 8, 3000) and status()["model"] == 'PRETEND "1"', props)
-    check("the firewall is asked for port 80 only so far", set(Net.allowed) <= {80, 8081}, Net.allowed)
+    check("the firewall is asked for port 80 only so far", set(Net.allowed) <= {80, 8081, 7878}, Net.allowed)
     box(10, 136, 748, 500); press(2, 0)
     check("live", until(state(3), 8000), (status(), the_log()[-1500:])); advance(2000)
     check("drawn in its place, 16 to 9", drawn.get("at") == (10, 1024 - 136 - 40 - 420, 748, 420), drawn.get("at"))
@@ -553,7 +555,7 @@ def live():
     check("whole pictures reach the decoder", fits("live.h264"), len(Decoder.given))
     press(20, 0); press(21, 0); press(4, 0)
     check("stopped", until(state(1), 3000) and until(lambda: Decoder.freed == 1, 3000), (status(), Decoder.freed))
-    place(2); advance(200); check("closed, the tile has a name", tiles[-1] == "Dashcam", tiles)
+    place(2); advance(200); check("closed, the tile has a name", tiles[-1] == "DR2 Viewer", tiles)
     check("the log has nothing private and no error", "secret" not in the_log() and "ERROR" not in the_log(), re.findall(r".*(?:ERROR|secret).*", the_log()))
 
 
@@ -596,6 +598,24 @@ def nobody():
     check("no camera: it goes on looking, at the usual places", state(0)() and len(set(Net.tried)) >= 6, (status(), Net.tried))
     press(9, 0x0A090807); check("the typed address is tried, and works", until(state(1), 8000) and status()["ip"] == "10.9.8.7", status())
     check("and is kept", open(real(HOME + "data\\camera.txt")).read() == "10.9.8.7")
+
+
+def dr2():
+    """Volvo's DR2: found on port 7878, listed, a recording plays over RTSP, and the camera is left in its usual mode"""
+    import fakedr2
+    Net.AT, Net.DR2 = "192.168.42.1", True
+    d = fakedr2.Dr2(clips.make() + "/live.h264", 30000 + 100 * STORIES.index(STORY))
+    start()
+    check("found and listed", until(state(1), 9000) and until(lambda: len(names_()) == 4, 3000) and status()["dr2"] == 1 and status()["model"] == "DR2-F", (status(), names_(), the_log()[-1500:]))
+    check("it said where it is", ("261", "192.168.42.6") in [(str(i), p) for i, p in d.asked], d.asked)
+    box(10, 136, 748, 500); press(3, 0)
+    check("a recording plays", until(lambda: state(4)() and status()["begun"], 8000), (status(), the_log()[-1500:]))
+    check("on to its end", until(state(5), 25000), (status(), the_log()[-1500:]))
+    check("whole pictures reach the decoder", fits("live.h264"), len(Decoder.given))
+    press(4, 0); check("back in the usual mode", until(lambda: d.mode == "main", 3000) and not d.shut, d.asked[-6:])
+    check("nothing else was sent", not d.bad, d.bad)
+    check("no error in the log", "ERROR" not in the_log(), re.findall(r".*ERROR.*", the_log()))
+    d.close()
 
 
 def refused():

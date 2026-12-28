@@ -20,8 +20,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 
 class Camera:
-    def __init__(self, folder, http=8080, rtsp=1554, style="sd", live=None, codec="H264", cut=0, ranges=True, lenses=2, slow=0, many=0, deaf=0):
-        self.deaf = deaf
+    def __init__(self, folder, http=8080, rtsp=1554, style="sd", live=None, codec="H264", cut=0, ranges=True, lenses=2, slow=0, many=0, deaf=0, once=False):
+        self.deaf, self.once = deaf, once                 # once: a recording over RTSP, which ends
         self.slow, self.many, self.recording, self.stopped = slow, many, True, 0
         self.folder, self.style, self.live, self.codec, self.cut, self.ranges, self.lenses = folder, style, live, codec, cut, ranges, lenses
         self.asked, self.broken, self.entered, self.sessions = [], set(), False, 0
@@ -160,7 +160,7 @@ class Camera:
                             for k, p in enumerate(parts): packet(bytes([u[0] & 0xE0 | 28, t | (0x80 if not k else 0) | (0x40 if k == len(parts) - 1 else 0)]) + p, last and k == len(parts) - 1)
                         if last: stamp += 3600; time.sleep(1 / 25)
                         if go.is_set(): return
-                    if not units: return
+                    if not units or self.once: return
             except OSError: pass
         while True:
             try: d = s.recv(4096)

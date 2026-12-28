@@ -24,7 +24,7 @@ void *pl_alloc(u32 n) { return calloc(1, n); }
 void pl_free(void *p) { free(p); }
 static void *go(void *fn) { ((void (*)(void))fn)(); return 0; }
 void pl_thread(void (*fn)(void)) { pthread_t t; pthread_create(&t, 0, go, (void *)fn); }
-static int moved(int port) { const char *by = getenv("PORTS"); return port < 1024 ? port + (by ? atoi(by) : 0) : port; }      /* a test may not have port 80 */
+static int moved(int port) { const char *by = getenv("PORTS"); return port < 1024 || port == 7878 || port == 8787 ? port + (by ? atoi(by) : 0) : port; }      /* a test may not have port 80; 7878, 8787: the DR2 */
 int pl_connect(u32 ip, int port, u32 ms, int *error)
 {
   const char *only = getenv("CAMERA_AT");              /* the address that the pretended camera has; nothing is at any other */
@@ -45,6 +45,7 @@ int pl_recv(int s, void *p, u32 n, u32 ms)
   return r < 0 ? PL_BAD : !r ? PL_LATER : (r = (int)recv(s, p, n, 0)) < 0 ? PL_BAD : r;
 }
 void pl_close(int s) { close(s); }
+u32 pl_local_ip(int s) { struct sockaddr_in a; socklen_t n = sizeof a; return getsockname(s, (void *)&a, &n) ? 0 : ntohl(a.sin_addr.s_addr); }
 static char kept[40];
 int pl_load(char *out, int cap) { snprintf(out, (size_t)cap, "%s", kept); return (int)strlen(out); }
 void pl_save(const char *t) { snprintf(kept, sizeof kept, "%s", t); }

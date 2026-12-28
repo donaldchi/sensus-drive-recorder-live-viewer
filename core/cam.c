@@ -8,6 +8,7 @@
  * Wi-Fi has gone: so it is told to record right after that. The mode for playback (/app/playback) is left alone, as cameras stop recording in it. */
 #include "cam.h"
 #include "clip.h"
+#include "dr2.h"
 #include "es.h"
 #include "http.h"
 #include "json.h"
@@ -23,16 +24,16 @@ static const char *const FOLDERS[] = { "loop", "emr", "park", "event" };
 volatile u32 cam_files_new;
 
 /* how things stand */
-static volatile int state, lenses, lens, shown = 1, other_kind, numbered;
+static volatile int state, lenses, lens, shown = 1, other_kind, numbered, dr2;      /* dr2: Volvo's DR2, see dr2.h */
 static volatile u32 where;                             /* the camera's address; 0: not found */
 static u32 saved;                                      /* the one that the user typed */
-static char note[200], model[60];
+static char note[600], model[60];                      /* note: Japanese, 3 bytes a letter */
 static char live[2][160]; static int lives;
 
 /* what is wanted: a new wish ends what is being done */
 static struct { int what, value; } wish;
 static volatile u32 wishes; static u32 served;
-static int stop(void) { return wishes != served || !shown; }
+static int stop(void) { if (dr2) dr2_tick(); return wishes != served || !shown; }      /* asked often: the DR2's session is kept alive here */
 
 static void say(int s, const char *f, ...)
 {
@@ -105,10 +106,16 @@ static int tag(const char *t, const char *name, char *out, int cap)      /* what
   return n;
 }
 
-static const u32 USUAL[] = { 0xC0A8A901 /* 192.168.169.1 */, 0xC0A801FE /* .1.254 */, 0xC0A80001 /* .0.1 */, 0xC0A80101 /* .1.1 */, 0xC0A86401 /* .100.1 */, 0xC0A80A01 /* .10.1 */, 0xC0480101 /* 192.72.1.1 */ };
+static const u32 USUAL[] = { 0xC0A82A01 /* 192.168.42.1: Ambarella, the DR2 */, 0xC0A8A901 /* 192.168.169.1 */, 0xC0A801FE /* .1.254 */, 0xC0A80001 /* .0.1 */, 0xC0A80101 /* .1.1 */, 0xC0A86401 /* .100.1 */, 0xC0A80A01 /* .10.1 */, 0xC0480101 /* 192.72.1.1 */ };
 
 static int is_it(u32 ip)
 {
+  dr2 = 0;
+  if (ip == 0xC0A82A01 || ip == saved) {             /* the DR2 has no web server: its commands are on port 7878 */
+    char m[60];
+    if (dr2_start(ip, m, sizeof m)) { pl_lock(); memcpy(model, m, sizeof model); pl_unlock(); LOG("[find] a DR2 kind of camera: %s", m); return dr2 = 1; }
+    if (stop()) return 0;
+  }
   int error = 0, s = pl_connect(ip, 80, 900, &error);
   if (s < 0) {
     LOGD("[find] %u.%u.%u.%u: error %d", ip >> 24, ip >> 16 & 255, ip >> 8 & 255, ip & 255, error);
@@ -133,7 +140,23 @@ static void get_to_know(void)
 {
   char v[60];
   const char *i;
-  model[0] = 0; lenses = 1; lens = 0; lives = 0; must_record = all_listed = 0;
+  if (!dr2) model[0] = 0;
+  lenses = 1; lens = 0; lives = 0; must_record = all_listed = 0;
+  if (dr2) {
+    static char d[1024];
+    live[0][0] = 0;
+    if (dr2_status("device", d, sizeof d)) {
+      const char *p;
+      for (p = js_first(d); p; p = js_next(p)) {
+        if (js_get(p, "channel_num")) lenses = js_int(js_get(p, "channel_num"), 1);
+        if (js_get(p, "liveview_url")) js_text(js_get(p, "liveview_url"), live[0], sizeof live[0]);
+      }
+      LOG("[cam] DR2: %s", d);
+    }
+    if (!live[0][0]) fmt(live[0], sizeof live[0], "rtsp://192.168.42.1/live");
+    lives = 1;
+    return;
+  }
   if (numbered) {
     tag(number(3012), "String", v, sizeof v);          /* Philips-106S-1.1.1.3-202607301436 */
     LOG("[cam] software %s", v);
@@ -173,7 +196,7 @@ static void find_it(void)
     if (!stop()) { pl_lock(); if (wishes == served) { wish.what = DO_FOLDER; wish.value = 0; wishes++; } pl_unlock(); }
     return;
   }
-  if (!stop() && other_kind) say(CAM_LOOKING, "There is a dashcam, but it speaks another language than this app knows.");
+  if (!stop() && other_kind) say(CAM_LOOKING, "ドラレコは見つかりましたが、このアプリが知らない通信方式です。");
 }
 
 /* ---- the recordings ---- */
@@ -283,17 +306,68 @@ static int list_numbered(void)                         /* the camera has one lis
   return r < 0 && !came ? -1 : came;
 }
 
+/* the DR2 has one list, /tmp/FL0/list.txt, of lines such as C:\cont_rec\REC_2026_12_28_17_42_21_F.MP4; it is read in the mode for files, after
+ * which the usual mode comes back at once: whether the camera records in the other one is not known */
+static int list_dr2(void)
+{
+  static char t[96 * 1024], s[400];
+  int n, came = 0;
+  if (!dr2_sub(1)) return -1;
+  if (dr2_status("system", s, sizeof s)) LOG("[cam] DR2 in the mode for files: %s", s);
+  if (dr2_status("filelist;33", s, sizeof s)) LOG("[cam] DR2 says %s", s);
+  n = dr2_file("/tmp/FL0/list.txt", t, sizeof t);
+  dr2_sub(0);
+  if (n < 0) return -1;
+  for (char *l = t, *e; *l && listed < MOST; l = e) {
+    for (e = l; *e && *e != '\n' && *e != '\r'; e++) ;
+    if (*e) *e++ = 0;
+    while (*l == ' ') l++;
+    if (!*l) continue;
+    came++;
+    char p[120];
+    const char *rest = l[1] == ':' && l[2] == '\\' ? l + 3 : l;
+    if (fmt(p, sizeof p, "/tmp/SD0/%s", rest) >= (int)sizeof p - 1) continue;
+    for (char *c = p; *c; c++) if (*c == '\\') *c = '/';
+    pl_lock();
+    entry *x = &list[listed];
+    memset(x, 0, sizeof *x);
+    memcpy(x->path, p, sizeof p);
+    x->photo = (u8)has(p, ".jp");
+    x->rear = (u8)rear(p);
+    x->dir = (u8)(has(p, "park") ? 2 : has(p, "evt") || has(p, "event") || has(p, "manual") || has(p, "sos") ? 1 : 0);
+    int o = 0;
+    const char *name = p;
+    for (const char *c = p; *c; c++) if (*c == '/') name = c + 1;
+    for (const char *c = name; *c && o < 14; c++) if (*c >= '0' && *c <= '9') x->when[o++] = *c;      /* REC_2026_12_28_17_42_21: 20261228174221 */
+    if (o < 14) x->when[0] = 0; else x->when[14] = 0;
+    listed++;
+    pl_unlock();
+  }
+  return came;
+}
+
 static void show_list(int from)
 {
   char ask[90];
   unlisted = 1;
   if (!from) { pl_lock(); listed = 0; more = 0; cam_files_new++; pl_unlock(); }
   say(CAM_OPENING, "");
+  if (dr2) {
+    int all = list_dr2();
+    all_listed = all >= 0;
+    unlisted = 0;
+    if (all < 0) { cam_files_new++; say(CAM_READY, "ドラレコから録画の一覧を受け取れませんでした。"); return; }
+    sort_list();
+    LOG("[cam] DR2: %d files, %d listed", all, listed);
+    cam_files_new++;
+    say(CAM_READY, "");
+    return;
+  }
   if (numbered) {
     int all = list_numbered();
     all_listed = all >= 0;
     unlisted = 0;
-    if (all < 0) { cam_files_new++; say(CAM_READY, "The camera does not give its list. Is there a card in it?"); return; }
+    if (all < 0) { cam_files_new++; say(CAM_READY, "ドラレコが録画の一覧を返しません。SD カードは入っていますか？"); return; }
     sort_list();
     LOG("[cam] %d files, %d listed", all, listed);
     cam_files_new++;
@@ -305,7 +379,7 @@ static void show_list(int from)
   int came = 0;
   if (stop()) return;
   unlisted = 0;
-  if (!i) { more = 0; cam_files_new++; say(CAM_READY, folder || from ? "" : "The camera does not give its list. Is there a card in it?"); return; }
+  if (!i) { more = 0; cam_files_new++; say(CAM_READY, folder || from ? "" : "ドラレコが録画の一覧を返しません。SD カードは入っていますか？"); return; }
   part = js_is(i, '[') ? js_first(i) : i;              /* [{"folder":..,"files":[..]}], or without the list around it */
   for (; part; part = js_is(i, '[') ? js_next(part) : 0)
     for (f = js_first(js_get(part, "files")); f; f = js_next(f)) {
@@ -327,6 +401,17 @@ static void watch(void)
 {
   int fails = 0, asked_lens = lens;
   say(CAM_OPENING, "");
+  if (dr2) {                                           /* the DR2 sends H.265 live, which the car's decoder does not take: only tried, for the log */
+    dr2_sub(0);
+    dr2_ask(2049, asked_lens ? "preview_rear" : "preview_front", 0, 0);
+    dr2_ask(2049, "rtsp;on", 0, 0);
+    int r = rtsp_run(where, live[0]);
+    dr2_ask(2049, "rtsp;off", 0, 0);
+    if (asked_lens) dr2_ask(2049, "preview_front", 0, 0);
+    if (wishes != served || !shown) return;
+    say(CAM_FAILED, r == RTSP_CODEC ? "ライブ映像は %s で届きます。車のデコーダーは H.264 だけなので、ライブ表示はまだできません。" : "ライブ映像が届きません。", rtsp_codec);
+    return;
+  }
   if (lives < 2 && lenses > 1) { char q[60]; fmt(q, sizeof q, "setparamvalue?param=switchcam&value=%d", asked_lens); question(q); }
   while (!stop()) {
     if (!numbered) question("enterrecorder");
@@ -334,15 +419,38 @@ static void watch(void)
     if (stop()) break;
     int r = rtsp_run(where, live[lives > 1 ? asked_lens : 0]);
     if (stop()) break;
-    if (video_failed) { say(CAM_FAILED, "The car's video decoder does not take this picture."); return; }
-    if (r == RTSP_CODEC) { say(CAM_FAILED, "The live picture is in %s. This car can only show H.264. The camera may have a setting for it.", rtsp_codec); return; }
-    if (r == RTSP_PASSWORD) { say(CAM_FAILED, "The camera wants a password for the live picture."); return; }
-    if (r == RTSP_NO_TCP) { say(CAM_FAILED, "The camera sends the live picture in a way that this app does not know (UDP)."); return; }
+    if (video_failed) { say(CAM_FAILED, "車のデコーダーがこの映像を受け付けません。"); return; }
+    if (r == RTSP_CODEC) { say(CAM_FAILED, "ライブ映像は %s です。車で表示できるのは H.264 だけです。", rtsp_codec); return; }
+    if (r == RTSP_PASSWORD) { say(CAM_FAILED, "ライブ映像にパスワードが必要です。"); return; }
+    if (r == RTSP_NO_TCP) { say(CAM_FAILED, "ドラレコがこのアプリの知らない方式（UDP）で映像を送っています。"); return; }
     if (es_given > 50) fails = 0;
-    if (++fails > 4) { say(CAM_FAILED, "The live picture does not come."); return; }
+    if (++fails > 4) { say(CAM_FAILED, "ライブ映像が届きません。"); return; }
     say(CAM_OPENING, "");
     if (!again(700)) break;
   }
+}
+
+/* a DR2 recording comes over RTSP, as fast as it plays: no jumps, no pause. It is asked for in the mode for files, as the phone app does, and the
+ * camera gives the same one only once in a row: so it ends with TEARDOWN */
+static u32 began;
+static int clip_time(void) { if (!clip_begun) { clip_begun = 1; began = pl_ticks(); } clip_pos = (int)(pl_ticks() - began); return 1; }
+static void play_dr2(const char *path)
+{
+  static char url[160];
+  fmt(url, sizeof url, "rtsp://%u.%u.%u.%u%s", where >> 24, where >> 16 & 255, where >> 8 & 255, where & 255, path);
+  clip_pause = 0; clip_begun = 0; clip_pos = 0; clip_len = 0;
+  say(CAM_CLIP, "");
+  if (!dr2_sub(1)) { say(CAM_FAILED, "ドラレコが再生の準備に応じませんでした。"); return; }
+  es_before = clip_time;
+  int r = rtsp_run(where, url);
+  es_before = 0;
+  if (wishes != served || !shown) return;
+  if (video_failed) say(CAM_FAILED, "この録画（%d x %d）は車のデコーダーで再生できません。", es_w, es_h);
+  else if (r == RTSP_CODEC) say(CAM_FAILED, "この録画は %s で、車では H.264 しか再生できません。", rtsp_codec);
+  else if (r == RTSP_REFUSED) say(CAM_FAILED, "ドラレコがこの録画を送りませんでした。続けて同じ録画は再生できないことがあります。別の録画を選んでから、もう一度お試しください。");
+  else if (r == RTSP_NO_TCP) say(CAM_FAILED, "ドラレコが TCP での送信に応じませんでした。");
+  else if (r < 0 || !es_given) say(CAM_FAILED, "録画が届きません。ドラレコの電源は入っていますか？");
+  else say(CAM_ENDED, "");
 }
 
 static void play(int n)
@@ -353,6 +461,7 @@ static void play(int n)
   for (r = 0; r < listed; r++) if (list[r].dir == folder && !n--) break;      /* n counts those of the folder */
   if (r == listed) return;
   n = r;
+  if (dr2) { play_dr2(list[n].path); return; }
   fmt(path, sizeof path, "%s%s", list[n].path[0] == '/' ? "" : "/", list[n].path);
   clip_pause = 0; clip_begun = 0; clip_pos = 0; clip_len = 0;
   say(CAM_CLIP, "");
@@ -371,12 +480,12 @@ static void play(int n)
     if (wishes != served) break;
   }
   if (wishes != served) return;
-  if (video_failed) say(CAM_FAILED, "The car's video decoder does not take this recording, of %d x %d.", es_w, es_h);
+  if (video_failed) say(CAM_FAILED, "この録画（%d x %d）は車のデコーダーで再生できません。", es_w, es_h);
   else if (r == CLIP_ENDED) say(CAM_ENDED, "");
-  else if (r == CLIP_CODEC) say(CAM_FAILED, "This recording is in %s. This car can only show H.264. The camera may have a setting for it.", clip_codec);
-  else if (r == CLIP_KIND) say(CAM_FAILED, "This recording cannot be read. The camera may not have finished it yet.");
-  else if (r == CLIP_MISSING) say(CAM_FAILED, "The camera has not got this recording any more.");
-  else say(CAM_FAILED, "The recording does not come. Is the camera still on?");
+  else if (r == CLIP_CODEC) say(CAM_FAILED, "この録画は %s で、車では H.264 しか再生できません。", clip_codec);
+  else if (r == CLIP_KIND) say(CAM_FAILED, "この録画を読めません。まだ書き込み中かもしれません。");
+  else if (r == CLIP_MISSING) say(CAM_FAILED, "この録画はもうドラレコにありません。");
+  else say(CAM_FAILED, "録画が届きません。ドラレコの電源は入っていますか？");
 }
 
 static void worker(void)
@@ -386,14 +495,27 @@ static void worker(void)
   int fails = 0;
   if (pl_load(t, sizeof t)) parse_ip(t, &saved);
   net_stop = stop;
+  u32 hidden = 0;
   for (;;) {
     int what = 0, v = 0;
-    if (!shown) { pl_sleep(100); continue; }
+    if (!shown) {                                      /* a DR2 goes back to how it was when the app is put away: it is found again when it comes back */
+      if (!hidden) hidden = pl_ticks();
+      if (dr2 && where && pl_ticks() - hidden > 1500) { video_stop(); dr2_end(); where = 0; pl_lock(); listed = more = 0; cam_files_new++; pl_unlock(); say(CAM_LOOKING, ""); }
+      else if (dr2 && where) dr2_tick();
+      pl_sleep(100);
+      continue;
+    }
+    hidden = 0;
+    if (dr2 && where && !dr2_alive()) {
+      dr2_end(); where = 0; pl_lock(); listed = more = 0; cam_files_new++; pl_unlock();
+      say(CAM_LOOKING, "ドラレコとの接続が切れました。もう一度つなぎます。");
+    }
     pl_lock();
     if (wishes != served) { what = wish.what; v = wish.value; served = wishes; }
     pl_unlock();
     if (what) { video_stop(); fails = 0; }
     if (what == DO_FIND || what == DO_ADDRESS) {
+      if (dr2) dr2_end();
       if (what == DO_ADDRESS) {
         saved = (u32)v;
         fmt(t, sizeof t, "%u.%u.%u.%u", saved >> 24, saved >> 16 & 255, saved >> 8 & 255, saved & 255);
@@ -412,16 +534,16 @@ static void worker(void)
       }
     }
     else if (what == DO_CLIP) play(v);
-    else if (what == DO_STOP) say(CAM_READY, "");
-    else if (what == DO_FOLDER) { int same = folder == (v & 3); folder = v & 3; if (numbered && all_listed && !same) { cam_files_new++; say(CAM_READY, ""); } else show_list(0); }
+    else if (what == DO_STOP) { if (dr2) dr2_sub(0); say(CAM_READY, ""); }
+    else if (what == DO_FOLDER) { int same = folder == (v & 3); folder = v & 3; if ((numbered || dr2) && all_listed && !same) { cam_files_new++; say(CAM_READY, ""); } else show_list(0); }
     else if (what == DO_MORE && more) show_list(more);
     else if (state == CAM_READY && unlisted) show_list(0);
     else if ((state == CAM_READY || state == CAM_FAILED || state == CAM_ENDED) && pl_ticks() - seen > 8000) {      /* still there? */
-      if (numbered ? number(3016) : question("getdeviceattr")) fails = 0;
-      else if (!stop() && ++fails >= 3) { fails = 0; video_stop(); where = 0; pl_lock(); listed = more = 0; cam_files_new++; pl_unlock(); say(CAM_LOOKING, "The camera is gone."); }
+      if (dr2 ? dr2_alive() : numbered ? number(3016) != 0 : question("getdeviceattr") != 0) fails = 0;
+      else if (!stop() && ++fails >= 3) { fails = 0; video_stop(); where = 0; pl_lock(); listed = more = 0; cam_files_new++; pl_unlock(); say(CAM_LOOKING, "ドラレコが見つからなくなりました。"); }
       seen = pl_ticks();
     }
-    else pl_sleep(50);
+    else { if (dr2) dr2_tick(); pl_sleep(50); }
     if (what) seen = pl_ticks();
   }
 }
@@ -441,7 +563,7 @@ int cam_status(char *o, int cap)
   int n, s;
   pl_lock();
   s = state == CAM_OPENING && rtsp_playing && es_given ? CAM_LIVE : state;
-  n = fmt(o, cap, "{\"state\":%d,\"numbered\":%d,\"ip\":\"", s, numbered);
+  n = fmt(o, cap, "{\"state\":%d,\"numbered\":%d,\"dr2\":%d,\"rec\":\"%s\",\"ip\":\"", s, numbered, dr2, dr2 ? dr2_rec() : "");
   if (where) n += fmt(o + n, cap - n, "%u.%u.%u.%u", where >> 24, where >> 16 & 255, where >> 8 & 255, where & 255);
   n += fmt(o + n, cap - n, "\",\"lenses\":%d,\"lens\":%d,\"folder\":%d,\"more\":%d,\"begun\":%d,\"paused\":%d,\"pos\":%d,\"len\":%d,\"w\":%d,\"h\":%d,\"model\":", lenses, lens, folder, more, clip_begun, clip_pause, clip_pos / 1000, clip_len / 1000, es_w, es_h);
   n += quoted(o + n, cap - n, model);
