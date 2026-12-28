@@ -306,8 +306,9 @@ static int list_numbered(void)                         /* the camera has one lis
   return r < 0 && !came ? -1 : came;
 }
 
-/* the DR2 has one list, /tmp/FL0/list.txt, of lines such as C:\cont_rec\REC_2026_12_28_17_42_21_F.MP4; it is read in the mode for files, and the
- * camera stays in it while the list is looked at, as with the phone app: in the car the DR2 ended the session right after 2054 */
+/* the DR2 has one list, /tmp/FL0/list.txt, of lines such as C:\cont_rec\REC_2026_12_28_17_42_21_F.MP4; it is read in the mode for files, in
+ * which the DR2 does not record (rec_status "stopped", seen in the car): so it goes back to the usual mode at once. Right after 2054 the DR2
+ * ends the session; the list stays, and a recording gets a new one */
 static int resting;                                    /* the DR2's session has ended, the list is kept: a new session for the next recording */
 static int list_dr2(void)
 {
@@ -317,6 +318,7 @@ static int list_dr2(void)
   if (dr2_status("system", s, sizeof s)) LOG("[cam] DR2 in the mode for files: %s", s);
   if (dr2_status("filelist;33", s, sizeof s)) LOG("[cam] DR2 says %s", s);
   n = dr2_file("/tmp/FL0/list.txt", t, sizeof t);
+  if (dr2_alive()) dr2_sub(0);
   if (n < 0) return -1;
   for (char *l = t, *e; *l && listed < MOST; l = e) {
     for (e = l; *e && *e != '\n' && *e != '\r'; e++) ;
@@ -450,6 +452,7 @@ static void play_dr2(const char *path)
   es_before = clip_time;
   int r = rtsp_run(where, url);
   es_before = 0;
+  if (dr2_alive()) dr2_sub(0);                         /* it records again at once */
   if (wishes != served || !shown) return;
   if (video_failed) say(CAM_FAILED, "この録画（%d x %d）は車のデコーダーで再生できません。", es_w, es_h);
   else if (r == RTSP_CODEC) say(CAM_FAILED, "この録画は %s で、車では H.264 しか再生できません。", rtsp_codec);

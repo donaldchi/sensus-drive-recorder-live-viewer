@@ -161,13 +161,12 @@ int dr2_status(const char *what, char *out, int cap)
 /* 261: the phone app says its own address. Is this unit on the camera's network itself, or behind the car's modem? Only an address of that
  * network is said: another one could make the camera send files to nobody */
 static char seen_as[20];                               /* behind the modem: the address the camera sees this unit by, once found */
-static void tell_self(void)
+static void tell_self(void)                            /* behind the modem: the address kept, else .2, the first the camera hands out (it worked in the car) */
 {
-  if (!memcmp(self_, "192.168.42.", 11)) dr2_ask(261, self_, 0, 0);
-  else if (seen_as[0] || (pl_recall(seen_as, sizeof seen_as) > 0 && !memcmp(seen_as, "192.168.42.", 11))) dr2_ask(261, seen_as, 0, 0);
-  else LOG("[dr2] 261 left out: %s is not on the camera's network", self_);
-}
-char *dr2_seen_as(void) { return seen_as; }
+  if (!memcmp(self_, "192.168.42.", 11)) { dr2_ask(261, self_, 0, 0); return; }
+  if (!seen_as[0] && !(pl_recall(seen_as, sizeof seen_as) > 0 && !memcmp(seen_as, "192.168.42.", 11))) fmt(seen_as, sizeof seen_as, "192.168.42.2");
+  dr2_ask(261, seen_as, 0, 0);
+}char *dr2_seen_as(void) { return seen_as; }
 
 int dr2_start(u32 ip, char *model, int cap)
 {
@@ -201,36 +200,24 @@ int dr2_sub(int on)
 
 int dr2_file(const char *path, char *out, int cap)
 {
-  char a[600];
+  char a[600] = "";
   int error = 0, got = 0;
   if (data < 0 && (data = pl_connect(cam_ip, DR2_DATA, 2500, &error)) < 0) { fail("ポート %d に接続できない（エラー %d）", DR2_DATA, error); data = -1; return -1; }
   tell_self();                                         /* as the phone app does before each file */
   if (!dr2_ask(1285, path, a, sizeof a)) {
-    /* In the car the unit is behind its modem (198.18.x.x), and the camera gives no file without the address it sees: that of the modem on its
-     * network, which nobody tells us. 261 only says where files go, so the addresses it hands out are tried, the lowest first */
-    if (!memcmp(self_, "192.168.42.", 11) || !dr2_alive()) return -1;
-    static int next_try = 2;                           /* where the last search stopped: "もう一度つなぐ" goes on from there */
-    char t[20];
-    int ok = 0, tried = 0, deaf = 0;
-    seen_as[0] = 0;
-    for (; tried < 253 && !ok && dr2_alive() && deaf < 2; tried++) {
-      fmt(t, sizeof t, "192.168.42.%d", next_try);
-      LOG("[dr2] trying %s", t);
-      send(2051, 0, 0);                                /* the camera ends a session that it thinks is idle */
-      patience = 2500;                                 /* 261 is answered at once, when the camera answers at all */
-      int said = dr2_ask(261, t, 0, 0);
-      patience = 8000;                                 /* 1285 waits for the list to be made: a late answer would leave the camera stuck */
-      if (!said) { deaf++; continue; }
-      deaf = 0;
-      why[0] = 0;
-      ok = dr2_ask(1285, path, a, sizeof a);
-      if (!ok) next_try = next_try >= 254 ? 2 : next_try + 1;
+    /* -25: the camera gives files only to the address that 261 named, here the car's modem on its network. After a refused 1285 it answers no
+     * more 261 (seen in the car), so the next address is kept, and the session ends: a new one tries it at once */
+    if (memcmp(self_, "192.168.42.", 11) && js_int(js_get(a, "rval"), 0) == -25) {
+      int k = str_int(seen_as + 11, 1) + 1;
+      if (k > 254) k = 2;
+      char was[20];
+      memcpy(was, seen_as, sizeof was);
+      fmt(seen_as, sizeof seen_as, "192.168.42.%d", k);
+      pl_keep(seen_as);
+      fail("受け取り先 %s は違っていた。「もう一度つなぐ」で %s を試します", was, seen_as);
+      dead = 1;
     }
-    patience = 8000;
-    if (!ok) { if (dr2_alive()) fail(deaf >= 2 ? "ドラレコが命令に答えなくなった（%s で）" : "1285：192.168.42.2-254 のどれでも受け取れない", t); return -1; }
-    memcpy(seen_as, t, sizeof seen_as);
-    pl_keep(seen_as);                                  /* the modem keeps its address: next time it is said at once */
-    LOG("[dr2] the camera sees this unit as %s", seen_as);
+    return -1;
   }
   int size = js_int(js_get(a, "size"), js_int(js_get(a, "rem_size"), 0));
   if (size <= 0) return 0;

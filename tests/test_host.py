@@ -191,13 +191,13 @@ def dr2_list():
     assert s[0]["state"] == READY and s[0]["dr2"] == 1 and s[0]["model"] == "DR2-F" and s[0]["lenses"] == 2 and s[0]["ip"] == "192.168.42.1" and s[0]["rec"] in ("recording", "stop"), s
     assert [x[0] for x in f] == [DR2 + "17_43_21_F.MP4", DR2 + "17_42_21_F.MP4", DR2 + "17_42_21_R.MP4", DR2 + "17_41_21_F.MP4"], f
     assert [x[4] for x in f] == [0, 0, 1, 0] and f[0][1] == "20261228174321", f
-    assert d.mode == "sub" and ids(d)[:2] == [257, 2052] and 2055 in ids(d) and 2054 not in ids(d), d.asked      # it stays in the mode for files, as the phone app
+    assert d.mode == "main" and ids(d)[:2] == [257, 2052] and 2055 in ids(d) and ids(d).index(2054) > ids(d).index(1285), d.asked      # the DR2 does not record in the mode for files
 def dr2_play():
     s, _, out, log, d = go_dr2("dr2_play", (0, 0, 2000), (CLIP, 0, 16000), (STOP, 0, 800))
     a, b = frames(clips.TO + "/live.h264"), frames(out)
     assert s[1]["state"] == ENDED and s[1]["pos"] >= 7 and s[2]["state"] == READY, s
     assert len(b) >= len(a) - 3 and set(b) <= set(a), (len(a), len(b))
-    assert "RTSP TEARDOWN" in d.cam.asked and d.mode == "sub" and not d.shut, (d.cam.asked, d.asked[-5:])
+    assert "RTSP TEARDOWN" in d.cam.asked and d.mode == "main", (d.cam.asked, d.asked[-5:])
 def dr2_alive():
     """the camera would end the session after 7 quiet seconds (the real one: 25): the app keeps it alive"""
     s, _, _, _, d = go_dr2("dr2_alive", (0, 0, 2000), (0, 0, 14000), idle=7)
@@ -212,13 +212,15 @@ def dr2_gone():
     s, _, _, log, d = go_dr2("dr2_gone", (0, 0, 6000), idle=0.3, names=[])
     assert s[0]["state"] == LOOKING and "shutdown" in s[0]["note"] and ids(d).count(257) == 1, (s, d.asked)
 def dr2_nat():
-    """in the car the unit is behind its modem: the address the camera sees it by is found, and files come"""
-    s, f, _, log, d = go_dr2("dr2_nat", (0, 0, 9000), client="192.168.42.7")
-    assert s[0]["state"] == READY and len(f) == 4 and d.told == "192.168.42.7" and "sees this unit as 192.168.42.7" in log, (s, d.asked[-8:])
-def dr2_nat_kept():
-    """the address found before is said at once"""
-    s, f, _, log, d = go_dr2("dr2_nat_kept", (0, 0, 3000), client="192.168.42.7", env={"SEEN_AS": "192.168.42.7"})
-    assert len(f) == 4 and "trying" not in log and (261, "192.168.42.7") in d.asked, (s, d.asked)
+    """in the car the unit is behind its modem: .2, the camera's first address, is said with 261 before the list is asked for"""
+    s, f, _, log, d = go_dr2("dr2_nat", (0, 0, 3000), client="192.168.42.2")
+    assert len(f) == 4 and (261, "192.168.42.2") in d.asked and ids(d).count(1285) == 1, (s, d.asked)
+def dr2_nat_next():
+    """another address: the next one is kept, and the session ends; a new one tries it"""
+    s, f, _, log, d = go_dr2("dr2_nat_next", (0, 0, 3000), client="192.168.42.3")
+    assert not f and s[0]["state"] == LOOKING and "192.168.42.3" in s[0]["note"], (s, d.asked)
+    s, f, _, log, d = go_dr2("dr2_nat_next", (0, 0, 3000), client="192.168.42.3", env={"SEEN_AS": "192.168.42.3"})
+    assert len(f) == 4 and (261, "192.168.42.3") in d.asked, (s, d.asked)
 def dr2_hidden():
     """put away: the camera goes back to how it was, and the session ends"""
     s, _, _, _, d = go_dr2("dr2_hidden", (0, 0, 2000), (CLIP, 0, 1500), (SHOWN, 0, 2500))
@@ -229,7 +231,7 @@ def dr2_live():
     assert (2049, "preview_rear") in d.asked and (2049, "rtsp;off") in d.asked, d.asked
 
 
-STORIES = [lists, ts, ts_slices, mp4, mp4_front, mounted, no_range, breaks, breaks_mp4, extras, jump_ts, jump_mp4, cannot, live, numbered, numbered_mp4, numbered_live, hasty, hasty_away, stalled, live_h265, hidden, nobody, typed, dr2_list, dr2_play, dr2_alive, dr2_lost, dr2_gone, dr2_nat, dr2_nat_kept, dr2_hidden, dr2_live]
+STORIES = [lists, ts, ts_slices, mp4, mp4_front, mounted, no_range, breaks, breaks_mp4, extras, jump_ts, jump_mp4, cannot, live, numbered, numbered_mp4, numbered_live, hasty, hasty_away, stalled, live_h265, hidden, nobody, typed, dr2_list, dr2_play, dr2_alive, dr2_lost, dr2_gone, dr2_nat, dr2_nat_next, dr2_hidden, dr2_live]
 PORT.update({f.__name__: i for i, f in enumerate(STORIES)})
 
 if __name__ == "__main__":

@@ -36,8 +36,16 @@ answered), and may have `param`. Answers have `rval` (0: good) and the same `msg
 **Never sent by this app**: 513/514 (start/stop recording), 8 (firmware), 1286 (put a file), 1537/1538/2056 (Wi-Fi), and any setting.
 2050 `wifi_info` would return the Wi-Fi password: this app does not ask for it.
 
-* About **25 s without any command**, the camera sends msg 7 `shutdown` and answers rval -4 from then on. It goes back to normal recording by itself.
+* **In the mode for files (2055) the DR2 does not record**: `rec_status` is `stopped` there (seen in the car, 2026-12-28). After 2054 it
+  records again, and ends the session right away (msg 7 `shutdown`).
+* **About 25 s without any command**, the camera sends msg 7 `shutdown` and answers rval -4 from then on. It goes back to normal recording by itself.
 * Changing modes (live on/off, the mode for files) closes the current recording file: a new `REC_…` begins.
+
+## From a Sensus app
+
+The head unit's apps are not on the Wi-Fi themselves: the car's modem (TCAM) is, and the app's address is 198.18.34.1 here. The DR2 sees the
+modem, as **192.168.42.2** in this car. **GET_FILE (1285) is refused with rval -25 unless SET_CLNT_INFO (261) has named that address**, and
+after such a refusal the DR2 answered no further 261 in that session. RTSP and the commands themselves work through the modem.
 
 ## Files
 
