@@ -8,7 +8,17 @@
 static int sock = -1, data = -1, token, sub, dead, busy;
 static u32 sent_at, asked_at, cam_ip;
 static char in[24 * 1024]; static u32 have;
-static char rec[24];
+static char rec[24], why[200], self_[20];
+static int last_id;
+
+static void fail(const char *f, ...)                   /* what went wrong last, for the page: there is no other way to see it in the car without a USB stick */
+{
+  va_list ap;
+  va_start(ap, f); fmt_v(why, sizeof why, f, ap); va_end(ap);
+  LOGE("[dr2] %s", why);
+}
+char *dr2_why(void) { return why; }
+char *dr2_self(void) { return self_; }
 
 int dr2_alive(void) { return sock >= 0 && !dead; }
 int dr2_in_sub(void) { return sub; }
@@ -57,7 +67,7 @@ static void heard(const char *o)                       /* each object that comes
   if (js_int(js_get(o, "msg_id"), 0) == 7) {
     js_text(js_get(o, "type"), t, sizeof t);
     LOG("[dr2] the camera says: %s", t);
-    if (str_eq(t, "shutdown")) { dead = 1; LOGE("[dr2] the camera has ended the session"); }
+    if (str_eq(t, "shutdown")) { dead = 1; fail("ドラレコがセッションを終了（shutdown、直前の命令 %d）", last_id); }
     return;
   }
   if ((r = pick(p, "rec_status")) && js_text(r, t, sizeof t) > 0) {
@@ -82,7 +92,7 @@ static int next(char *o, int cap, u32 ms)
     if (gone >= ms && ms) return 0;
     int r = pl_recv(sock, in + have, sizeof in - 1 - have, ms ? (ms - gone > 100 ? 100 : ms - gone) : 0);
     if (r == PL_LATER) { if (!ms) return 0; continue; }
-    if (r <= 0) { LOGE("[dr2] the connection broke"); dead = 1; return 0; }
+    if (r <= 0) { fail("ドラレコが接続を閉じた（直前の命令 %d、%s）", last_id, r ? "エラー" : "相手が切断"); dead = 1; return 0; }
     have += (u32)r;
   }
 }
@@ -94,7 +104,8 @@ static int send(int id, const char *param, const char *extra)
   if (param) n += fmt(q + n, sizeof q - n, ",\"param\":\"%s\"", param);
   n += fmt(q + n, sizeof q - n, "%s}", extra ? extra : "");
   sent_at = pl_ticks();
-  if (pl_send(sock, q, (u32)n)) { dead = 1; LOGE("[dr2] cannot send %d", id); return 0; }
+  last_id = id;
+  if (pl_send(sock, q, (u32)n)) { dead = 1; fail("命令 %d を送れない", id); return 0; }
   if (id != 2051) LOGD("[dr2] >> %s", q);
   return 1;
 }
@@ -117,12 +128,13 @@ int dr2_ask(int id, const char *param, char *out, int cap)
       if (type[0] && js_text(js_get(o, "type"), t, sizeof t) > 0 && !str_eq(t, type)) continue;
       int rval = js_int(js_get(o, "rval"), 0);
       if (out) fmt(out, cap, "%s", o);
-      if (rval) LOG("[dr2] %d %s: rval %d", id, param ? param : "", rval);
+      if (rval) fail("命令 %d %s に rval %d", id, param ? param : "", rval);
       ok = !rval;
       if (rval == -4) dead = 1;                        /* the session is over on the camera's side */
       break;
     }
-    if (!ok) LOG("[dr2] %d %s: no good answer", id, param ? param : "");
+    if (!ok && !why[0]) fail("命令 %d %s に答えがない", id, param ? param : "");
+    else if (!ok) LOG("[dr2] %d %s: no good answer", id, param ? param : "");
   }
   busy = 0;
   return ok;
@@ -145,12 +157,16 @@ int dr2_status(const char *what, char *out, int cap)
   return 1;
 }
 
+/* 261: the phone app says its own address. Is this unit on the camera's network itself, or behind the car's modem? Only an address of that
+ * network is said: another one could make the camera send files to nobody */
+static void tell_self(void) { if (!memcmp(self_, "192.168.42.", 11)) dr2_ask(261, self_, 0, 0); else LOG("[dr2] 261 left out: %s is not on the camera's network", self_); }
+
 int dr2_start(u32 ip, char *model, int cap)
 {
   char a[600], self[20];
   int error = 0;
   close_all();
-  dead = 0; token = 0; rec[0] = 0; cam_ip = ip;
+  dead = 0; token = 0; rec[0] = 0; cam_ip = ip; why[0] = 0;
   if ((sock = pl_connect(ip, DR2_PORT, 1500, &error)) < 0) { LOGD("[dr2] no port %d: error %d", DR2_PORT, error); sock = -1; return 0; }
   if (!dr2_ask(257, 0, a, sizeof a)) { close_all(); return 0; }
   token = js_int(js_get(a, "param"), 1);
@@ -158,8 +174,9 @@ int dr2_start(u32 ip, char *model, int cap)
   js_text(pick(js_get(a, "param"), "model"), model, cap);
   u32 me = pl_local_ip(sock);
   fmt(self, sizeof self, "%u.%u.%u.%u", me >> 24, me >> 16 & 255, me >> 8 & 255, me & 255);
+  memcpy(self_, self, sizeof self_);
   LOG("[dr2] %s, session %d; this unit is %s to it", model, token, self);
-  dr2_ask(261, self, 0, 0);
+  tell_self();
   asked_at = pl_ticks();
   return 1;
 }
@@ -176,12 +193,10 @@ int dr2_sub(int on)
 
 int dr2_file(const char *path, char *out, int cap)
 {
-  char a[600], self[20];
+  char a[600];
   int error = 0, got = 0;
-  if (data < 0 && (data = pl_connect(cam_ip, DR2_DATA, 2500, &error)) < 0) { LOGE("[dr2] no port %d: error %d", DR2_DATA, error); data = -1; return -1; }
-  u32 me = pl_local_ip(sock);
-  fmt(self, sizeof self, "%u.%u.%u.%u", me >> 24, me >> 16 & 255, me >> 8 & 255, me & 255);
-  dr2_ask(261, self, 0, 0);                            /* as the phone app does before each file */
+  if (data < 0 && (data = pl_connect(cam_ip, DR2_DATA, 2500, &error)) < 0) { fail("ポート %d に接続できない（エラー %d）", DR2_DATA, error); data = -1; return -1; }
+  tell_self();                                         /* as the phone app does before each file */
   if (!dr2_ask(1285, path, a, sizeof a)) return -1;
   int size = js_int(js_get(a, "size"), js_int(js_get(a, "rem_size"), 0));
   if (size <= 0) return 0;
@@ -195,6 +210,7 @@ int dr2_file(const char *path, char *out, int cap)
   busy = 0;
   out[got] = 0;
   LOG("[dr2] %s: %d of %d bytes", path, got, size);
+  if (got < size && got < cap - 1) fail("%s を %d / %d バイトしか受け取れない", path, got, size);
   if (size >= cap) LOGE("[dr2] %s is larger than the %d bytes kept", path, cap);
   return got;
 }

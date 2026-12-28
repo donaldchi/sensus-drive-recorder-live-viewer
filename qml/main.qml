@@ -90,15 +90,16 @@ Item {
         Item {
             visible: plane.full && plane.state_ === 0 && !plane.typing
             anchors.fill: parent
-            Text { x: 36; y: 220; width: parent.width - 72; horizontalAlignment: Text.AlignHCenter; color: "#ffffff"; font.pixelSize: 40; text: "ドラレコを探しています" }
+            Text { x: 36; y: 110; width: parent.width - 72; horizontalAlignment: Text.AlignHCenter; color: "#ffffff"; font.pixelSize: 40; text: "ドラレコを探しています" }
             Text {
                 objectName: "says"
-                x: 60; y: 300; width: parent.width - 120; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; color: "#b9c0c8"; font.pixelSize: 28
+                x: 60; y: 180; width: parent.width - 120; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; color: "#b9c0c8"; font.pixelSize: 28
                 text: (plane.cam.note ? plane.cam.note + "\n\n" : "") + "車の設定の Wi-Fi で、ドラレコ（DR2 なら Volvo_…）につないでください。そのあいだ、車は Wi-Fi でインターネットに接続できません。
 
 ドラレコに同時につなげるのは 1 台だけです。スマホやナビがつながっていたら外してください。"
             }
-            Btn { objectName: "type"; anchors.horizontalCenter: parent.horizontalCenter; y: 640; width: 340; text: "アドレスを入力"; onTapped: plane.typing = true }
+            Btn { objectName: "again"; visible: !!plane.cam.note; anchors.horizontalCenter: parent.horizontalCenter; y: 640; width: 340; on: true; text: "もう一度つなぐ"; onTapped: plane.command(1, 0) }
+            Btn { objectName: "type"; anchors.horizontalCenter: parent.horizontalCenter; y: plane.cam.note ? 760 : 640; width: 340; text: "アドレスを入力"; onTapped: plane.typing = true }
         }
         Address { visible: plane.full && plane.typing; anchors.fill: parent; onBack: plane.typing = false; onDone: { plane.typing = false; plane.command(9, ip) } }
 

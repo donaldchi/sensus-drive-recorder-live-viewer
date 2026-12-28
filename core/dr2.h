@@ -15,4 +15,6 @@ void dr2_tick(void);                                   /* often: keeps the sessi
 int dr2_alive(void);                                   /* 0: the camera has ended the session, or the connection broke */
 int dr2_in_sub(void);
 char *dr2_rec(void);                                   /* the last rec_status that was heard, such as "recording" */
+char *dr2_why(void);                                   /* what went wrong last, in Japanese; "": nothing */
+char *dr2_self(void);                                  /* this unit's address, as the connection to the camera has it */
 void dr2_end(void);                                    /* back to the usual mode, and the session ends */

@@ -34,8 +34,9 @@ class Dr2:
                 dr2.data.append(self.request)
                 while True:
                     try:
-                        if not self.request.recv(100): return
-                    except OSError: return
+                        if not self.request.recv(100): break
+                    except OSError: break
+                dr2.data.remove(self.request)            # closed: a new session makes another
 
         socketserver.ThreadingTCPServer.allow_reuse_address = True
         self.servers = [socketserver.ThreadingTCPServer(("127.0.0.1", offset + p), h) for p, h in ((7878, Control), (8787, Data))]

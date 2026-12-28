@@ -191,7 +191,7 @@ def dr2_list():
     assert s[0]["state"] == READY and s[0]["dr2"] == 1 and s[0]["model"] == "DR2-F" and s[0]["lenses"] == 2 and s[0]["ip"] == "192.168.42.1" and s[0]["rec"] == "recording", s
     assert [x[0] for x in f] == [DR2 + "17_43_21_F.MP4", DR2 + "17_42_21_F.MP4", DR2 + "17_42_21_R.MP4", DR2 + "17_41_21_F.MP4"], f
     assert [x[4] for x in f] == [0, 0, 1, 0] and f[0][1] == "20261228174321", f
-    assert d.mode == "main" and ids(d)[:3] == [257, 2052, 261] and 2055 in ids(d) and ids(d).index(2054) > ids(d).index(1285), d.asked
+    assert d.mode == "main" and ids(d)[:2] == [257, 2052] and 2055 in ids(d) and ids(d).index(2054) > ids(d).index(1285), d.asked
 def dr2_play():
     s, _, out, log, d = go_dr2("dr2_play", (0, 0, 2000), (CLIP, 0, 16000), (STOP, 0, 800))
     a, b = frames(clips.TO + "/live.h264"), frames(out)
@@ -203,9 +203,13 @@ def dr2_alive():
     s, _, _, _, d = go_dr2("dr2_alive", (0, 0, 2000), (0, 0, 14000), idle=7)
     assert not d.shut and 2051 in ids(d) and s[1]["state"] == READY, (d.asked, s)
 def dr2_lost():
-    """the session ends on the camera's side: the app starts another"""
-    s, _, _, log, d = go_dr2("dr2_lost", (0, 0, 2000), (CLIP, 0, 500), (0, 0, 2500), idle=0.3)
-    assert d.shut and "ended the session" in log and ids(d).count(257) >= 2, (d.asked, log[-1500:])
+    """the session ends on the camera's side: the app says why and waits, and starts another only when asked"""
+    s, _, _, log, d = go_dr2("dr2_lost", (0, 0, 2000), (0, 0, 6000), idle=0.3)
+    assert d.shut and s[1]["state"] == LOOKING and "shutdown" in s[1]["note"] and "127.0.0.1" in s[1]["note"] and ids(d).count(257) == 1, (s, d.asked)
+    assert 261 not in ids(d), d.asked                                     # 127.0.0.1 is not on the camera's network
+    d.shut, d.idle = False, 25
+    s, _, _, log, d2 = go_dr2("dr2_lost", (0, 0, 2000), (FIND, 0, 2500))
+    assert s[1]["state"] == READY and ids(d2).count(257) >= 2, d2.asked
 def dr2_hidden():
     """put away: the camera goes back to how it was, and the session ends"""
     s, _, _, _, d = go_dr2("dr2_hidden", (0, 0, 2000), (CLIP, 0, 1500), (SHOWN, 0, 2500))

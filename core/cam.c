@@ -356,7 +356,7 @@ static void show_list(int from)
     int all = list_dr2();
     all_listed = all >= 0;
     unlisted = 0;
-    if (all < 0) { cam_files_new++; say(CAM_READY, "ドラレコから録画の一覧を受け取れませんでした。"); return; }
+    if (all < 0) { cam_files_new++; say(CAM_READY, "ドラレコから録画の一覧を受け取れませんでした。\n理由：%s\nSensus の IP：%s", dr2_why()[0] ? dr2_why() : "不明", dr2_self()); return; }
     sort_list();
     LOG("[cam] DR2: %d files, %d listed", all, listed);
     cam_files_new++;
@@ -496,6 +496,7 @@ static void worker(void)
   if (pl_load(t, sizeof t)) parse_ip(t, &saved);
   net_stop = stop;
   u32 hidden = 0;
+  int halted = 0;                                      /* a DR2 session broke: wait for "もう一度つなぐ" */
   for (;;) {
     int what = 0, v = 0;
     if (!shown) {                                      /* a DR2 goes back to how it was when the app is put away: it is found again when it comes back */
@@ -506,15 +507,16 @@ static void worker(void)
       continue;
     }
     hidden = 0;
-    if (dr2 && where && !dr2_alive()) {
-      dr2_end(); where = 0; pl_lock(); listed = more = 0; cam_files_new++; pl_unlock();
-      say(CAM_LOOKING, "ドラレコとの接続が切れました。もう一度つなぎます。");
+    if (dr2 && where && !dr2_alive()) {                /* not again by itself: the camera says each new session aloud, and each may close a recording file */
+      dr2_end(); where = 0; halted = 1; pl_lock(); listed = more = 0; cam_files_new++; pl_unlock();
+      say(CAM_LOOKING, "ドラレコとの接続が切れました。\n理由：%s\nSensus の IP：%s", dr2_why()[0] ? dr2_why() : "不明", dr2_self());
     }
     pl_lock();
     if (wishes != served) { what = wish.what; v = wish.value; served = wishes; }
     pl_unlock();
     if (what) { video_stop(); fails = 0; }
     if (what == DO_FIND || what == DO_ADDRESS) {
+      halted = 0;
       if (dr2) dr2_end();
       if (what == DO_ADDRESS) {
         saved = (u32)v;
@@ -524,7 +526,7 @@ static void worker(void)
       where = 0; pl_lock(); listed = more = 0; cam_files_new++; pl_unlock();
       say(CAM_LOOKING, "");
     }
-    if (!where) { find_it(); if (!where) again(1500); seen = pl_ticks(); continue; }
+    if (!where) { if (halted) { pl_sleep(100); continue; } find_it(); if (!where) again(1500); seen = pl_ticks(); continue; }
     if (what == DO_LIVE) {
       for (lens = v & 1; ; ) {
         watch();
@@ -554,7 +556,11 @@ static int quoted(char *o, int cap, const char *t)
   int n = 0;
   if (cap < 4) return 0;
   o[n++] = '"';
-  for (; *t && n < cap - 4; t++) { if (*t == '"' || *t == '\\') o[n++] = '\\'; o[n++] = (u8)*t < 32 ? ' ' : *t; }
+  for (; *t && n < cap - 4; t++) {
+    if (*t == '\n') { o[n++] = '\\'; o[n++] = 'n'; continue; }      /* the notes have lines */
+    if (*t == '"' || *t == '\\') o[n++] = '\\';
+    o[n++] = (u8)*t < 32 ? ' ' : *t;
+  }
   o[n++] = '"'; o[n] = 0;
   return n;
 }
