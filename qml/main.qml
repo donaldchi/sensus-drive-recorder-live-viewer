@@ -16,7 +16,7 @@ Item {
     property string files: "[]"                   // cam_files: [path, "20261228101500", kB, photo, rear], the newest first
     property string logs: ""                      // the last lines of the log (log_recent in core/log.c)
     property bool showLog: false
-    property string appVersion: "0.1.4"
+    property string appVersion: "0.1.5"
     signal fullScreenAsked()
     signal command(int what, int value)           // DO_... in core/cam.h; 20 and 21: the picture's place
 
@@ -215,7 +215,7 @@ Item {
         Rectangle {
             visible: plane.full && plane.showLog
             x: 8; y: 8; width: app.width - 16; height: app.height - 84; color: "#e6000000"
-            Text { renderType: Text.NativeRendering; x: 8; y: 8; width: parent.width - 16; height: parent.height - 16; clip: true; wrapMode: Text.WrapAnywhere; color: "#d0ffd0"; font.pixelSize: 17; font.family: "Courier"; text: "DR2 Viewer " + plane.appVersion + "\n" + plane.logs; verticalAlignment: Text.AlignBottom }
+            Text { renderType: Text.NativeRendering; x: 8; y: 8; width: parent.width - 16; height: parent.height - 16; clip: true; wrapMode: Text.WrapAnywhere; color: "#d0ffd0"; font.pixelSize: 15; font.family: "Courier"; text: "DR2 Viewer " + plane.appVersion + "\n" + plane.logs; verticalAlignment: Text.AlignBottom }
         }
 }
 }

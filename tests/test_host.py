@@ -174,11 +174,11 @@ def typed():
 
 # ---- the DR2 ----
 DR2 = "/tmp/SD0/cont_rec/REC_2026_12_28_"
-def go_dr2(name, *commands, **kw):
+def go_dr2(name, *commands, env={}, **kw):
     off = 20000 + 100 * PORT[name]
     d = fakedr2.Dr2(clips.TO + "/live.h264", off, **kw)
     out = "%s/%s.h264" % (OUT, name)
-    r = subprocess.run([OUT + "/host", out, *["%d %d %d" % x for x in commands]], capture_output=True, text=True, env=dict(os.environ, PORTS=str(off), CAMERA_AT="192.168.42.1"))
+    r = subprocess.run([OUT + "/host", out, *["%d %d %d" % x for x in commands]], capture_output=True, text=True, env=dict(os.environ, PORTS=str(off), CAMERA_AT="192.168.42.1", **env))
     d.close()
     if "-v" in sys.argv: print(r.stderr)
     assert r.returncode == 0 and "ERROR a picture" not in r.stderr, r.stderr[-3000:]
@@ -215,6 +215,10 @@ def dr2_nat():
     """in the car the unit is behind its modem: the address the camera sees it by is found, and files come"""
     s, f, _, log, d = go_dr2("dr2_nat", (0, 0, 9000), client="192.168.42.7")
     assert s[0]["state"] == READY and len(f) == 4 and d.told == "192.168.42.7" and "sees this unit as 192.168.42.7" in log, (s, d.asked[-8:])
+def dr2_nat_kept():
+    """the address found before is said at once"""
+    s, f, _, log, d = go_dr2("dr2_nat_kept", (0, 0, 3000), client="192.168.42.7", env={"SEEN_AS": "192.168.42.7"})
+    assert len(f) == 4 and "trying" not in log and (261, "192.168.42.7") in d.asked, (s, d.asked)
 def dr2_hidden():
     """put away: the camera goes back to how it was, and the session ends"""
     s, _, _, _, d = go_dr2("dr2_hidden", (0, 0, 2000), (CLIP, 0, 1500), (SHOWN, 0, 2500))
@@ -225,7 +229,7 @@ def dr2_live():
     assert (2049, "preview_rear") in d.asked and (2049, "rtsp;off") in d.asked, d.asked
 
 
-STORIES = [lists, ts, ts_slices, mp4, mp4_front, mounted, no_range, breaks, breaks_mp4, extras, jump_ts, jump_mp4, cannot, live, numbered, numbered_mp4, numbered_live, hasty, hasty_away, stalled, live_h265, hidden, nobody, typed, dr2_list, dr2_play, dr2_alive, dr2_lost, dr2_gone, dr2_nat, dr2_hidden, dr2_live]
+STORIES = [lists, ts, ts_slices, mp4, mp4_front, mounted, no_range, breaks, breaks_mp4, extras, jump_ts, jump_mp4, cannot, live, numbered, numbered_mp4, numbered_live, hasty, hasty_away, stalled, live_h265, hidden, nobody, typed, dr2_list, dr2_play, dr2_alive, dr2_lost, dr2_gone, dr2_nat, dr2_nat_kept, dr2_hidden, dr2_live]
 PORT.update({f.__name__: i for i, f in enumerate(STORIES)})
 
 if __name__ == "__main__":

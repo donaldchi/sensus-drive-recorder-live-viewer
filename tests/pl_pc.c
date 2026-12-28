@@ -49,6 +49,9 @@ u32 pl_local_ip(int s) { struct sockaddr_in a; socklen_t n = sizeof a; return ge
 static char kept[40];
 int pl_load(char *out, int cap) { snprintf(out, (size_t)cap, "%s", kept); return (int)strlen(out); }
 void pl_save(const char *t) { snprintf(kept, sizeof kept, "%s", t); }
+static char kept_as[40];
+int pl_recall(char *out, int cap) { snprintf(out, (size_t)cap, "%s", getenv("SEEN_AS") ? getenv("SEEN_AS") : kept_as); return (int)strlen(out); }
+void pl_keep(const char *t) { snprintf(kept_as, sizeof kept_as, "%s", t); }
 
 void log_line(int level, const char *f, ...) { char t[1200]; va_list ap; va_start(ap, f); fmt_v(t, sizeof t, f, ap); va_end(ap); fprintf(stderr, "%u %s%s\n", pl_ticks(), level ? "" : "ERROR ", t); }
 volatile int video_failed;

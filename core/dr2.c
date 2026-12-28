@@ -10,7 +10,7 @@ static u32 sent_at, asked_at, cam_ip;
 static char in[24 * 1024]; static u32 have;
 static char rec[24], why[200], self_[20];
 static int last_id;
-static u32 patience = 6000;                            /* ms for an answer */
+static u32 patience = 8000;                            /* ms for an answer */
 
 static void fail(const char *f, ...)                   /* what went wrong last, for the page: there is no other way to see it in the car without a USB stick */
 {
@@ -164,7 +164,7 @@ static char seen_as[20];                               /* behind the modem: the 
 static void tell_self(void)
 {
   if (!memcmp(self_, "192.168.42.", 11)) dr2_ask(261, self_, 0, 0);
-  else if (seen_as[0]) dr2_ask(261, seen_as, 0, 0);
+  else if (seen_as[0] || (pl_recall(seen_as, sizeof seen_as) > 0 && !memcmp(seen_as, "192.168.42.", 11))) dr2_ask(261, seen_as, 0, 0);
   else LOG("[dr2] 261 left out: %s is not on the camera's network", self_);
 }
 char *dr2_seen_as(void) { return seen_as; }
@@ -211,20 +211,25 @@ int dr2_file(const char *path, char *out, int cap)
     if (!memcmp(self_, "192.168.42.", 11) || !dr2_alive()) return -1;
     static int next_try = 2;                           /* where the last search stopped: "もう一度つなぐ" goes on from there */
     char t[20];
-    int ok = 0, tried = 0;
+    int ok = 0, tried = 0, deaf = 0;
     seen_as[0] = 0;
-    patience = 2500;                                   /* a wrong address may get no answer at all */
-    for (; tried < 253 && !ok && dr2_alive(); tried++, next_try = next_try >= 254 ? 2 : next_try + 1) {
+    for (; tried < 253 && !ok && dr2_alive() && deaf < 2; tried++) {
       fmt(t, sizeof t, "192.168.42.%d", next_try);
       LOG("[dr2] trying %s", t);
       send(2051, 0, 0);                                /* the camera ends a session that it thinks is idle */
-      if (!dr2_ask(261, t, 0, 0)) continue;
+      patience = 2500;                                 /* 261 is answered at once, when the camera answers at all */
+      int said = dr2_ask(261, t, 0, 0);
+      patience = 8000;                                 /* 1285 waits for the list to be made: a late answer would leave the camera stuck */
+      if (!said) { deaf++; continue; }
+      deaf = 0;
       why[0] = 0;
       ok = dr2_ask(1285, path, a, sizeof a);
+      if (!ok) next_try = next_try >= 254 ? 2 : next_try + 1;
     }
-    patience = 6000;
-    if (!ok) { if (dr2_alive()) fail("1285：192.168.42.2-254 のどれでも受け取れない"); return -1; }
+    patience = 8000;
+    if (!ok) { if (dr2_alive()) fail(deaf >= 2 ? "ドラレコが命令に答えなくなった（%s で）" : "1285：192.168.42.2-254 のどれでも受け取れない", t); return -1; }
     memcpy(seen_as, t, sizeof seen_as);
+    pl_keep(seen_as);                                  /* the modem keeps its address: next time it is said at once */
     LOG("[dr2] the camera sees this unit as %s", seen_as);
   }
   int size = js_int(js_get(a, "size"), js_int(js_get(a, "rem_size"), 0));

@@ -153,7 +153,8 @@ u32 pl_local_ip(int s)
 }
 
 /* ---- the address that was typed ---- */
-static void name(wchar_t *path) { wsprintfW(path, L"%scamera.txt", core->data); }
+static const wchar_t *file_name = L"camera.txt";
+static void name(wchar_t *path) { wsprintfW(path, L"%s%s", core->data, file_name); }
 int pl_load(char *out, int cap)
 {
   wchar_t path[320];
@@ -177,3 +178,6 @@ void pl_save(const char *t)
   WriteFile(f, t, (DWORD)strlen(t), &n, 0);
   CloseHandle(f);
 }
+/* the same for the address the DR2 sees this unit by: camera thread only, as pl_load and pl_save */
+int pl_recall(char *out, int cap) { file_name = L"seen_as.txt"; int n = pl_load(out, cap); file_name = L"camera.txt"; return n; }
+void pl_keep(const char *t) { file_name = L"seen_as.txt"; pl_save(t); file_name = L"camera.txt"; }

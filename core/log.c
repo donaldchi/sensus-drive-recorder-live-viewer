@@ -15,7 +15,7 @@ static volatile u32 on_disk;                           /* up to where of put_at 
 static wchar_t file[340];
 static HANDLE out = INVALID_HANDLE_VALUE;
 static int started, run;
-#define RECENT 28
+#define RECENT 40
 #define RECENT_W 150
 static char recent[RECENT][RECENT_W]; static u32 recent_at;
 int log_recent(char *out, int cap)                     /* the last lines, oldest first, one per line */

@@ -19,6 +19,8 @@ void pl_close(int s);
 u32 pl_local_ip(int s);                                /* this unit's address on the connection; 0: not known */
 int pl_load(char *out, int cap);                       /* the camera's address, as it was saved; 0: none */
 void pl_save(const char *text);
+int pl_recall(char *out, int cap);                     /* the address the DR2 knows this unit by, as it was kept; 0: none */
+void pl_keep(const char *text);
 #ifdef __cplusplus
 }
 #endif
