@@ -158,7 +158,10 @@ class Camera:
                         else:
                             parts = [u[k:k + 1398] for k in range(1, len(u), 1398)]
                             for k, p in enumerate(parts): packet(bytes([u[0] & 0xE0 | 28, t | (0x80 if not k else 0) | (0x40 if k == len(parts) - 1 else 0)]) + p, last and k == len(parts) - 1)
-                        if last: stamp += 3600; time.sleep(1 / 25)
+                        if last:
+                            stamp += 3600; shown_n = stamp // 3600
+                            if not getattr(self, "bursty", False): time.sleep(1 / 25)
+                            elif shown_n % 10 == 0: time.sleep(10 / 25)      # ten at once, as through the car's modem
                         if go.is_set(): return
                     if not units or self.once: return
             except OSError: pass

@@ -5,6 +5,8 @@
 
 char rtsp_codec[16];
 volatile int rtsp_playing;
+volatile u32 rtsp_stamp;
+int rtsp_kind = ES_LIVE;
 static int sock, cseq, state;                          /* state: the last answer's status */
 static u8 in[65536 + 16]; static u32 have;
 static char head[1500], body[4096], session[80], base[300], control[300];
@@ -38,6 +40,7 @@ static void rtp(const u8 *p, u32 n)
   u32 at = 12 + 4u * (p[0] & 15);
   int last = p[1] >> 7;
   u16 q = (u16)(p[2] << 8 | p[3]);
+  rtsp_stamp = (u32)p[4] << 24 | (u32)p[5] << 16 | (u32)p[6] << 8 | p[7];
   if (p[0] & 16) { if (at + 4 > n) return; at += 4 + 4u * (u32)(p[at + 2] << 8 | p[at + 3]); }
   if (p[0] & 32) { if (p[n - 1] >= n) return; n -= p[n - 1]; }
   if (at + 2 > n) return;
@@ -201,7 +204,7 @@ int rtsp_run(u32 ip, const char *url)
   for (path = p; *path && *path != '/'; path++) if (*path == ':') port = str_int(path + 1, 554);
   have = 0; cseq = 0; session[0] = base[0] = control[0] = rtsp_codec[0] = 0; part_n = 0; part_ok = seq_known = 0; rtsp_playing = 0;
   if ((sock = pl_connect(ip, port, 2500, &error)) < 0) { LOGE("[rtsp] no connection to port %d, error %d", port, error); return RTSP_NONE; }
-  es_reset(ES_LIVE);
+  es_reset(rtsp_kind);
   int r = talk(ip, path, port);
   rtsp_playing = 0;
   pl_close(sock);

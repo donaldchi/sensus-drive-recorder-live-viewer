@@ -195,6 +195,7 @@ int dr2_sub(int on)
   if (!dr2_ask(on ? 2055 : 2054, 0, 0, 0)) return 0;
   sub = on;
   LOG("[dr2] the mode for %s", on ? "files" : "recording");
+  if (on) { char s[400]; dr2_status("system", s, sizeof s); }      /* rec_status "stopped": the page says so */
   if (!on) { char s[400]; if (dr2_status("system", s, sizeof s)) LOG("[dr2] back: %s", s); asked_at = pl_ticks(); }      /* does it record again? */
   return 1;
 }

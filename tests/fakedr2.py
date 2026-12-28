@@ -17,7 +17,7 @@ SAFE = {257, 258, 261, 1282, 1285, 2049, 2050, 2051, 2052, 2054, 2055}
 
 
 class Dr2:
-    def __init__(self, clip, offset=0, idle=25.0, names=NAMES, client=None, ls=False, play_in_sub=False):
+    def __init__(self, clip, offset=0, idle=25.0, names=NAMES, client=None, ls=False, play_in_sub=False, bursty=False):
         self.ls, self.names = ls, names                  # ls: it answers 1282 (LS); unknown to the real one so far
         self.client, self.told = client, None             # client: files only after 261 has said this address (the car's modem, seen from the camera)
         self.asked, self.mode, self.rtsp_on, self.preview, self.shut, self.bad = [], "main", False, "front", False, []
@@ -25,6 +25,7 @@ class Dr2:
         self.idle, self.last = idle, time.time()
         self.cam = fakecam.Camera(fakecam.__file__, 0, offset + 554, live=clip, once=True)
         self.cam.entered = True
+        self.cam.bursty = bursty
         if play_in_sub: self.cam.refuse = lambda: self.mode != "sub"      # recordings only in the mode for files                          # it answers DESCRIBE without anything before
         self.data = []
         dr2 = self

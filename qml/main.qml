@@ -16,7 +16,7 @@ Item {
     property string files: "[]"                   // cam_files: [path, "20261228101500", kB, photo, rear], the newest first
     property string logs: ""                      // the last lines of the log (log_recent in core/log.c)
     property bool showLog: false
-    property string appVersion: "0.1.8"
+    property string appVersion: "0.1.9"
     signal fullScreenAsked()
     signal command(int what, int value)           // DO_... in core/cam.h; 20 and 21: the picture's place
 
@@ -182,6 +182,12 @@ Item {
                 Btn { visible: plane.cam.lenses > 1; width: 220; height: 96; on: !plane.cam.lens; text: "フロント"; onTapped: plane.live(0) }
                 Btn { objectName: "rear"; visible: plane.cam.lenses > 1; width: 220; height: 96; on: plane.cam.lens === 1; text: "リア"; onTapped: plane.live(1) }
                 Btn { visible: plane.state_ === 6; width: 220; height: 96; text: "もう一度"; onTapped: plane.live(plane.cam.lens) }
+            }
+            Text {
+                renderType: Text.NativeRendering
+                visible: plane.watching === 2 && !!plane.cam.dr2 && plane.cam.rec !== "" && plane.cam.rec !== "recording"
+                x: 30; y: 560; width: parent.width - 60; horizontalAlignment: Text.AlignHCenter; color: "#e0a050"; font.pixelSize: 24
+                text: "再生のあいだ、ドラレコの録画は止まっています"
             }
             Item {
                 visible: plane.watching === 2

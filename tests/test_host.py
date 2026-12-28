@@ -198,6 +198,12 @@ def dr2_play():
     assert s[1]["state"] == ENDED and s[1]["pos"] >= 7 and s[2]["state"] == READY, s
     assert len(b) >= len(a) - 3 and set(b) <= set(a), (len(a), len(b))
     assert "RTSP TEARDOWN" in d.cam.asked and d.mode == "main", (d.cam.asked, d.asked[-5:])
+def dr2_bursty():
+    """pictures that come ten at a time go out one by one, at their times, none left out"""
+    s, _, out, log, d = go_dr2("dr2_bursty", (0, 0, 2000), (CLIP, 0, 16000), bursty=True)
+    times = [int(x) for x in re.findall(r"^picture (\d+)", log, re.M)]
+    gaps = [b - a for a, b in zip(times[10:], times[11:])]
+    assert s[1]["state"] == ENDED and len(times) >= 199 and max(gaps) < 90, (s[1], len(times), sorted(gaps)[-5:])
 def dr2_play_sub():
     """a DR2 that gives recordings only in the mode for files: refused once in the usual mode, then played in that one"""
     s, _, out, log, d = go_dr2("dr2_play_sub", (0, 0, 2000), (CLIP, 0, 16000), (CLIP, 2, 16000), play_in_sub=True)
@@ -243,7 +249,7 @@ def dr2_live():
     assert (2049, "preview_rear") in d.asked and (2049, "rtsp;off") in d.asked, d.asked
 
 
-STORIES = [lists, ts, ts_slices, mp4, mp4_front, mounted, no_range, breaks, breaks_mp4, extras, jump_ts, jump_mp4, cannot, live, numbered, numbered_mp4, numbered_live, hasty, hasty_away, stalled, live_h265, hidden, nobody, typed, dr2_list, dr2_play, dr2_play_sub, dr2_alive, dr2_lost, dr2_gone, dr2_nat, dr2_ls, dr2_nat_next, dr2_hidden, dr2_live]
+STORIES = [lists, ts, ts_slices, mp4, mp4_front, mounted, no_range, breaks, breaks_mp4, extras, jump_ts, jump_mp4, cannot, live, numbered, numbered_mp4, numbered_live, hasty, hasty_away, stalled, live_h265, hidden, nobody, typed, dr2_list, dr2_play, dr2_bursty, dr2_play_sub, dr2_alive, dr2_lost, dr2_gone, dr2_nat, dr2_ls, dr2_nat_next, dr2_hidden, dr2_live]
 PORT.update({f.__name__: i for i, f in enumerate(STORIES)})
 
 if __name__ == "__main__":

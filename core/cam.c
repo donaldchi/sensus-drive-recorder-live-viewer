@@ -484,8 +484,26 @@ static void watch(void)
 
 /* a DR2 recording comes over RTSP, as fast as it plays: no jumps, no pause. It is asked for in the mode for files, as the phone app does, and the
  * camera gives the same one only once in a row: so it ends with TEARDOWN */
-static u32 began;
-static int clip_time(void) { if (!clip_begun) { clip_begun = 1; began = pl_ticks(); } clip_pos = (int)(pl_ticks() - began); return 1; }
+/* The pictures come through the car's modem in bunches: shown as they come, many were left out (seen in the car). So each waits until its time,
+ * by its RTP time, after 300 ms are in store; the decoder is waited for instead of leaving pictures out (rtsp_kind ES_FILE) */
+static u32 began, first_stamp; static int last_due;
+static int clip_time(void)
+{
+  u32 stamp = rtsp_stamp;
+  if (!clip_begun) { clip_begun = 1; first_stamp = stamp; began = pl_ticks() + 300; last_due = 0; }
+  int due = (int)((stamp - first_stamp) / 90);
+  if (due < last_due - 2000 || due > last_due + 5000) { first_stamp = stamp - (u32)last_due * 90; due = last_due; }      /* a jump in the times */
+  if (due > last_due) last_due = due;
+  for (;;) {
+    int wait = (int)(began + (u32)due - pl_ticks());
+    if (wait <= 0) break;
+    if (net_stop && net_stop()) return 0;
+    pl_sleep(wait > 20 ? 20 : (u32)wait);
+  }
+  if ((int)(pl_ticks() - began - (u32)due) > 1500) began = pl_ticks() - (u32)due;      /* far behind: from here on */
+  clip_pos = due;
+  return 1;
+}
 static void play_dr2(const char *path)
 {
   static char url[160];
@@ -503,18 +521,18 @@ static void play_dr2(const char *path)
   int r = RTSP_NONE;
   es_given = 0;                                        /* of this recording only */
   if (!needs_sub) {
-    es_before = clip_time;
+    es_before = clip_time; rtsp_kind = ES_FILE;
     r = rtsp_run(where, url);
-    es_before = 0;
+    es_before = 0; rtsp_kind = ES_LIVE;
     LOG("[cam] DR2: a recording in the usual mode: %d, %u pictures", r, es_given);
     if ((r == RTSP_REFUSED || r == RTSP_NONE) && !es_given) needs_sub = 1;
   }
   if (needs_sub && !es_given && wishes == served && shown) {
     if (!dr2_alive()) { char m[60]; if (!dr2_start(where, m, sizeof m)) { say(CAM_FAILED, "ドラレコにつなげませんでした。\n理由：%s", dr2_why()[0] ? dr2_why() : "不明"); return; } }
     if (!dr2_sub(1)) { say(CAM_FAILED, "ドラレコが再生の準備に応じませんでした。\n理由：%s", dr2_why()[0] ? dr2_why() : "不明"); return; }
-    es_before = clip_time;
+    es_before = clip_time; rtsp_kind = ES_FILE;
     r = rtsp_run(where, url);
-    es_before = 0;
+    es_before = 0; rtsp_kind = ES_LIVE;
   }
   if (dr2_alive()) dr2_sub(0);                         /* it records again at once */
   if (wishes != served || !shown) return;
