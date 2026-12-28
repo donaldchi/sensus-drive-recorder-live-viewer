@@ -16,5 +16,6 @@ int dr2_alive(void);                                   /* 0: the camera has ende
 int dr2_in_sub(void);
 char *dr2_rec(void);                                   /* the last rec_status that was heard, such as "recording" */
 char *dr2_why(void);                                   /* what went wrong last, in Japanese; "": nothing */
+char *dr2_seen_as(void);                               /* the address the camera knows this unit by, if it had to be searched for */
 char *dr2_self(void);                                  /* this unit's address, as the connection to the camera has it */
 void dr2_end(void);                                    /* back to the usual mode, and the session ends */

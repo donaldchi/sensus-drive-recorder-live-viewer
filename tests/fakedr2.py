@@ -17,7 +17,8 @@ SAFE = {257, 258, 261, 1285, 2049, 2050, 2051, 2052, 2054, 2055}
 
 
 class Dr2:
-    def __init__(self, clip, offset=0, idle=25.0, names=NAMES):
+    def __init__(self, clip, offset=0, idle=25.0, names=NAMES, client=None):
+        self.client, self.told = client, None             # client: files only after 261 has said this address (the car's modem, seen from the camera)
         self.asked, self.mode, self.rtsp_on, self.preview, self.shut, self.bad = [], "main", False, "front", False, []
         self.lines = "".join("C:\\cont_rec\\%s\n" % n for n in names).encode()
         self.idle, self.last = idle, time.time()
@@ -76,7 +77,9 @@ class Dr2:
                 if self.shut: send({"rval": -4, "msg_id": i}); continue
                 if i == 257: token = 1; send({"rval": 0, "msg_id": 257, "param": 1})
                 elif i == 2052: send({"rval": 0, "msg_id": 2052, "param": [{"model": "DR2-F"}, {"uuid": ""}]})
-                elif i in (261, 2051, 258): send({"rval": 0, "msg_id": i})
+                elif i in (261, 2051, 258):
+                    if i == 261: self.told = p
+                    send({"rval": 0, "msg_id": i})
                 elif i == 2050:
                     kind = p.split(";")[0]
                     param = {"device": [{"liveview_url": "rtsp://192.168.42.1/live"}, {"micom_ver": 48}, {"channel_num": 2}, {"preview_ch": "preview_" + self.preview}],
@@ -96,6 +99,7 @@ class Dr2:
                     for _ in range(50):                  # the connection to 8787 may still be on its way
                         if self.data: break
                         time.sleep(0.02)
+                    if self.client and self.told != self.client: send({"rval": -25, "msg_id": 1285}); continue
                     ok = p == "/tmp/FL0/list.txt" and self.data
                     send({"rval": 0 if ok else -26, "msg_id": 1285, "rem_size": len(self.lines) if ok else 0, "size": len(self.lines) if ok else 0})
                     if ok:

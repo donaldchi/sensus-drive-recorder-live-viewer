@@ -509,7 +509,7 @@ static void worker(void)
     hidden = 0;
     if (dr2 && where && !dr2_alive()) {                /* not again by itself: the camera says each new session aloud, and each may close a recording file */
       dr2_end(); where = 0; halted = 1; pl_lock(); listed = more = 0; cam_files_new++; pl_unlock();
-      say(CAM_LOOKING, "ドラレコとの接続が切れました。\n理由：%s\nSensus の IP：%s", dr2_why()[0] ? dr2_why() : "不明", dr2_self());
+      say(CAM_LOOKING, "ドラレコとの接続が切れました。\n理由：%s\nSensus の IP：%s（ドラレコから見て %s）", dr2_why()[0] ? dr2_why() : "不明", dr2_self(), dr2_seen_as()[0] ? dr2_seen_as() : "?");
     }
     pl_lock();
     if (wishes != served) { what = wish.what; v = wish.value; served = wishes; }
