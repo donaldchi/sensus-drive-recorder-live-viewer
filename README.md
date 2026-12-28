@@ -3,7 +3,7 @@
 ボルボ純正ドライブレコーダー「**ドライブレコーダー アドバンス DR2**」（Thinkware DR2-F）の録画を、Sensus（IHU 3.2）の画面で見るためのアプリです。
 [nis057489/sensusdashcam](https://github.com/nis057489/sensusdashcam)（GPL-2.0）をもとに、DR2 との通信を加え、画面を日本語にしました。
 
-**0.1.0（試作）** まだ車では動かしていません。DR2 との通信手順は MacBook から実物の DR2 で確かめ、アプリ自体は「にせ DR2」を相手にした PC 上のテストで確かめています。
+**0.2.0（試作）** 録画の一覧と再生は、車（XC90 2022、IHU 3.2）で動いています。ライブ映像は 0.2.0 で入ったばかりで、まだ車では試していません。
 
 > [!CAUTION]
 > 非公式のソフトを入れると、ヘッドユニットを壊すおそれがあります。すべて自己責任でお使いください。**運転中に録画を見ないでください。**
@@ -13,8 +13,8 @@
 | | |
 |---|---|
 | 録画の一覧（常時録画・イベント・駐車中） | ✅ |
-| 録画の再生（H.264、1920x1080） | ✅ 車のハードウェアデコーダーで再生します。早送り・一時停止はできません |
-| ライブ映像 | ❌ DR2 のライブ映像は H.265 で、車のデコーダーは H.264 だけのため、まだ表示できません |
+| 録画の再生（H.264、1920x1080） | ✅ 車のハードウェアデコーダーで再生します。早送り・一時停止はできません。**再生のあいだ、DR2 は録画を止めます**（DR2 の仕様） |
+| ライブ映像（H.265、1024x576、フロント・リア） | ✅ 車のデコーダーは H.264 だけなので、FFmpeg の H.265 デコーダーを Sensus の CPU で動かします（`ihu/hevc`）。ライブのあいだも DR2 は録画を続けます |
 | ドラレコの設定変更・録画の停止・削除 | ❌ しません。送る命令は、接続・状態の取得・一覧・再生に必要なものだけです（`core/dr2.c` の `allowed`） |
 
 ## 使い方
@@ -49,6 +49,7 @@ pip install ziglang==0.17.1 pillow "unicorn>=2" PySide6-Essentials
 python build.py                    # build/pkg: 車に入るアプリのフォルダ
 python tests/test_host.py          # 通信と再生のテスト（ffmpeg と clang が必要。Linux / WSL / macOS）
 python tests/test_unit.py          # 車用のプログラムを ARM エミュレーターで
+python tests/test_hevc.py [clip]   # H.265 デコーダーを ARM エミュレーターで: FFmpeg と同じ絵か、1 コマの命令数
 ```
 
 `python tests/fakedr2.py build/clips/live.h264` で、にせ DR2 を単独で動かせます。DR2 の通信手順は [docs/DR2.md](docs/DR2.md) にまとめています。
@@ -56,4 +57,4 @@ python tests/test_unit.py          # 車用のプログラムを ARM エミュ�
 
 ## ライセンス
 
-GPL-2.0（`LICENSE`）。`ihu/` は PolyForm Noncommercial 1.0.0 と MIT です（`ihu/LICENSE.md`、`ihu/openihu/LICENSE`）。詳しくは `NOTICE.txt`。
+GPL-2.0（`LICENSE`）。`third_party/ffmpeg` は FFmpeg 7.1.6 の H.265 デコーダーのファイル（無改変、LGPL 2.1 以降）。`ihu/` は PolyForm Noncommercial 1.0.0 と MIT です（`ihu/LICENSE.md`、`ihu/openihu/LICENSE`）。詳しくは `NOTICE.txt`。

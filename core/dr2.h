@@ -12,6 +12,7 @@ int dr2_status(const char *what, char *out, int cap);  /* 2050: "device", "syste
 int dr2_sub(int on);                                   /* the mode for files (2055) or the usual one (2054). 1: done */
 int dr2_ls(const char *path, char *out, int cap);       /* 1282: a folder's listing, the whole answer as JSON; 0: none */
 int dr2_file(const char *path, char *out, int cap);    /* a small file from the camera, such as /tmp/FL0/list.txt: its length; -1: none */
+void dr2_live(int on);                                 /* 1: live view, which is kept alive by asking "liveview" every second */
 void dr2_tick(void);                                   /* often: keeps the session alive, and reads what the camera says by itself */
 int dr2_alive(void);                                   /* 0: the camera has ended the session, or the connection broke */
 int dr2_in_sub(void);

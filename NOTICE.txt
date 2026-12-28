@@ -6,6 +6,10 @@ Added here in December 2026 by donaldchi: Volvo DR2 (Thinkware DR2-F, Ambarella)
 port 8787 and its recordings over RTSP - and a Japanese page. What the DR2 understands was learned by watching what Volvo's own phone app sends
 to the user's own camera; none of that app's code is in here.
 
+The live picture of the DR2 (H.265) is decoded by FFmpeg 7.1.6's HEVC decoder (the FFmpeg developers, https://ffmpeg.org), whose files
+are in third_party/ffmpeg unmodified, under the LGPL 2.1 or later (FFmpeg-LGPL-2.1.txt). ihu/hevc, which puts it into this program, was
+written for this app. The source of all of it is at https://github.com/donaldchi/sensus-drive-recorder-live-viewer.
+
 ---- Dashcam for the Sensus ----
 Dashcam for the Sensus | Personal, noncommercial project
 Experimental. Not affiliated with Volvo, Philips, Viidure, GoCam! or any maker of cameras.

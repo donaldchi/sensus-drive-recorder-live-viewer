@@ -17,7 +17,8 @@ SAFE = {257, 258, 261, 1282, 1285, 2049, 2050, 2051, 2052, 2054, 2055}
 
 
 class Dr2:
-    def __init__(self, clip, offset=0, idle=25.0, names=NAMES, client=None, ls=False, play_in_sub=False, bursty=False):
+    def __init__(self, clip, offset=0, idle=25.0, names=NAMES, client=None, ls=False, play_in_sub=False, bursty=False, live=None):
+        self.recording_clip, self.live_clip = clip, live         # live: an H.265 file for the live picture
         self.ls, self.names = ls, names                  # ls: it answers 1282 (LS); unknown to the real one so far
         self.client, self.told = client, None             # client: files only after 261 has said this address (the car's modem, seen from the camera)
         self.asked, self.mode, self.rtsp_on, self.preview, self.shut, self.bad = [], "main", False, "front", False, []
@@ -95,6 +96,7 @@ class Dr2:
                     elif p == "rtsp;off": self.rtsp_on = False
                     elif p.startswith("preview_"): self.preview = p[8:]
                     self.cam.codec = "H265" if self.rtsp_on else "H264"
+                    self.cam.live = self.live_clip if self.rtsp_on and self.live_clip else self.recording_clip
                     send({"rval": 0, "msg_id": 2049, "type": p.split(";")[0], "param": 0})
                 elif i in (2054, 2055):
                     self.mode = "sub" if i == 2055 else "main"

@@ -10,7 +10,8 @@ static u32 sent_at, asked_at, cam_ip;
 static char in[96 * 1024]; static u32 have;
 static char rec[24], why[200], self_[20];
 static int last_id;
-static u32 patience = 8000;                            /* ms for an answer */
+static u32 patience = 8000;
+static int live_; static u32 live_at;                  /* live view: "liveview" is asked every second, as the phone app does */                            /* ms for an answer */
 
 static void fail(const char *f, ...)                   /* what went wrong last, for the page: there is no other way to see it in the car without a USB stick */
 {
@@ -73,6 +74,7 @@ static void heard(const char *o)                       /* each object that comes
     return;
   }
   if ((r = pick(p, "rec_status")) && js_text(r, t, sizeof t) > 0) {
+    if (str_eq(t, "continuous")) fmt(t, sizeof t, "recording");      /* what "liveview" says while it records */
     if (!str_eq(t, rec)) LOG("[dr2] rec_status %s", t);
     memcpy(rec, t, sizeof rec);
   }
@@ -251,12 +253,15 @@ int dr2_file(const char *path, char *out, int cap)
   return got;
 }
 
+void dr2_live(int on) { live_ = on; live_at = 0; }
+
 void dr2_tick(void)
 {
   static char o[2048];
   if (sock < 0 || busy || dead) return;
   busy = 1;
   while (next(o, sizeof o, 0)) ;                       /* answers to the ticks, and what it says by itself */
+  if (!dead && live_ && pl_ticks() - live_at >= 1000) { live_at = pl_ticks(); send(2050, "liveview", 0); }
   if (!dead && pl_ticks() - sent_at >= 5000) send(2051, 0, 0);      /* "still here", answered or not: as the phone app does */
   busy = 0;
   if (!dead && !sub && pl_ticks() - asked_at >= 15000) { asked_at = pl_ticks(); char s[400]; dr2_status("system", s, sizeof s); }

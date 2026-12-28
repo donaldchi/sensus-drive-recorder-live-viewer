@@ -9,6 +9,7 @@
 #include "cam.h"
 #include "clip.h"
 #include "dr2.h"
+#include "live.h"
 #include "pace.h"
 #include "es.h"
 #include "http.h"
@@ -454,15 +455,25 @@ static void watch(void)
 {
   int fails = 0, asked_lens = lens;
   say(CAM_OPENING, "");
-  if (dr2) {                                           /* the DR2 sends H.265 live, which the car's decoder does not take: only tried, for the log */
+  if (dr2) {                                           /* the DR2 sends H.265 live, which the car's decoder does not take: it is decoded on the processor (live.c) */
+    if (resting || !dr2_alive()) {
+      char m[60];
+      if (!dr2_start(where, m, sizeof m)) { say(CAM_FAILED, "ドラレコにつなげませんでした。\n理由：%s", dr2_why()[0] ? dr2_why() : "不明"); return; }
+      resting = 0;
+    }
     dr2_sub(0);
     dr2_ask(2049, asked_lens ? "preview_rear" : "preview_front", 0, 0);
     dr2_ask(2049, "rtsp;on", 0, 0);
+    if (!live_start()) { dr2_ask(2049, "rtsp;off", 0, 0); say(CAM_FAILED, "ライブ映像の解読を始められません（メモリ不足）。"); return; }
+    dr2_live(1); rtsp_hevc_ok = 1; es_given = 0;
     int r = rtsp_run(where, live[0]);
-    dr2_ask(2049, "rtsp;off", 0, 0);
-    if (asked_lens) dr2_ask(2049, "preview_front", 0, 0);
+    rtsp_hevc_ok = 0; dr2_live(0);
+    u32 shown_n = live_pictures;
+    live_stop();
+    if (dr2_alive()) { dr2_ask(2049, "rtsp;off", 0, 0); if (asked_lens) dr2_ask(2049, "preview_front", 0, 0); }
+    LOG("[cam] DR2 live ended: %d, %u pictures", r, shown_n);
     if (wishes != served || !shown) return;
-    say(CAM_FAILED, r == RTSP_CODEC ? "ライブ映像は %s で届きます。車のデコーダーは H.264 だけなので、ライブ表示はまだできません。" : "ライブ映像が届きません。", rtsp_codec);
+    say(CAM_FAILED, r == RTSP_CODEC ? "ライブ映像は %s で届き、このアプリでは解読できません。" : shown_n ? "ライブ映像が途切れました。" : "ライブ映像が届きません。", rtsp_codec);
     return;
   }
   if (lives < 2 && lenses > 1) { char q[60]; fmt(q, sizeof q, "setparamvalue?param=switchcam&value=%d", asked_lens); question(q); }

@@ -17,8 +17,22 @@ int WinMainCRTStartup(HINSTANCE inst, HINSTANCE prev, LPWSTR cmd, int show)
 HINSTANCE ihu_instance;
 LPWSTR ihu_cmdline;
 
-void *memset(void *d, int c, size_t n) { BYTE *p = d; while (n--) *p++ = (BYTE)c; return d; }
-void *memcpy(void *d, const void *s, size_t n) { BYTE *p = d; const BYTE *q = s; while (n--) *p++ = *q++; return d; }
+/* words at a time where both sides allow it: FFmpeg's HEVC decoder (ihu/hevc) copies much (changed for DR2 Viewer) */
+void *memset(void *d, int c, size_t n)
+{
+  BYTE *p = d;
+  if (!((unsigned)p & 3)) { DWORD w = (BYTE)c * 0x01010101u; for (; n >= 16; n -= 16, p += 16) { ((DWORD *)p)[0] = w; ((DWORD *)p)[1] = w; ((DWORD *)p)[2] = w; ((DWORD *)p)[3] = w; } }
+  while (n--) *p++ = (BYTE)c;
+  return d;
+}
+void *memcpy(void *d, const void *s, size_t n)
+{
+  BYTE *p = d; const BYTE *q = s;
+  if (!(((unsigned)p | (unsigned)q) & 3))
+    for (; n >= 16; n -= 16, p += 16, q += 16) { DWORD a = ((const DWORD *)q)[0], b = ((const DWORD *)q)[1], c = ((const DWORD *)q)[2], e = ((const DWORD *)q)[3]; ((DWORD *)p)[0] = a; ((DWORD *)p)[1] = b; ((DWORD *)p)[2] = c; ((DWORD *)p)[3] = e; }
+  while (n--) *p++ = *q++;
+  return d;
+}
 void *memmove(void *d, const void *s, size_t n)
 {
   BYTE *p = d; const BYTE *q = s;

@@ -431,6 +431,33 @@ static void threads(void)
   thread_start("pictures", taker, 0, 128 * 1024, 250);   /* after carplay.c's thread (249): Lysview's author saw copying at 246, 60 times a second, keep that one from the ring until the stream was lost */
 }
 
+/* a picture that the processor has decoded (core/live.c, H.265): 4:2:0 in three planes, into the same store as the decoder's, as luma and
+ * pairs of colour. On the camera's thread. Added for DR2 Viewer */
+void video_soft(const u8 *y, const u8 *u, const u8 *v, int y_row, int uv_row, int w, int h)
+{
+  int to;
+  w &= ~7; h &= ~1;
+  if (w <= 0 || h <= 0 || (to = to_fill((u32)(w * h * 3 / 2))) < 0) return;
+  u8 *o = picture[to];
+  for (int i = 0; i < h; i++, o += w) { const u8 *from = y + i * y_row; if ((u32)from & 3) copy_fast(o, from, (u32)w); else copy_large(o, from, (u32)w); }
+  for (int i = 0; i < h / 2; i++) {
+    const u8 *a = u + i * uv_row, *b = v + i * uv_row;
+    u8 *p = o + i * w;
+    for (int k = 0; k < w / 2; k++) { p[2 * k] = a[k]; p[2 * k + 1] = b[k]; }
+  }
+  lock_in(&lk);
+  pic_w = w; pic_h = h; newest = to; is_fresh = 1; pic_came[to] = pic_ready[to] = GetTickCount();
+  lock_out(&lk);
+  video_pictures++;
+  if (video_came) video_came();
+}
+void video_soft_start(int w, int h)                    /* the screen's shader is chosen by the rows; the unit's decoder is not used */
+{
+  threads();
+  lock_in(&lk); now.w = now.cw = w; now.h = now.ch = h; now.x = now.y = 0; newest = showing = looking = -1; video_failed = 0; lock_out(&lk);
+}
+void video_soft_stop(void) { if (!work) return; lock_in(&lk); newest = showing = looking = -1; lock_out(&lk); }
+
 void video_start(int w, int h, int x, int y, int cw, int ch)
 {
   threads();

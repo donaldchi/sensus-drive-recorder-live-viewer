@@ -135,6 +135,34 @@ class Camera:
         sets = [next((u for u in units if u[0] & 31 == t), b"") for t in (7, 8)]
         go, lock, b = threading.Event(), threading.Lock(), b""
 
+        hevc = bool(self.live) and self.live.endswith(".hevc")
+        if hevc:                                         # H.265: parameter sets 32-34, the type in bits 1-6 of the first byte
+            units = [u for u in re.split(b"\0\0\0?\1", open(self.live, "rb").read()) if u]
+            sets = [next((u for u in units if u[0] >> 1 & 63 == t), b"") for t in (32, 33, 34)]
+
+        def pictures_hevc():
+            seq, stamp = 100, 0
+            def packet(p, last):
+                nonlocal seq
+                head = struct.pack(">BBHII", 0x80, 98 | (0x80 if last else 0), seq & 65535, stamp, 7); seq += 1
+                with lock: s.sendall(b"$\0" + struct.pack(">H", len(head + p)) + head + p)
+            try:
+                while True:
+                    for i, u in enumerate(units):
+                        t = u[0] >> 1 & 63
+                        if t >= 32: packet(u, False); continue   # VPS, SPS, PPS and SEI on their own
+                        after = next((v for v in units[i + 1:] if (v[0] >> 1 & 63) < 32 or (v[0] >> 1 & 63) in (32, 33, 34, 35, 39)), None)
+                        last = after is None or (after[0] >> 1 & 63) >= 32 or bool(after[2] & 0x80)
+                        if len(u) <= 1400: packet(u, last)
+                        else:                                    # in pieces: type 49
+                            parts = [u[k:k + 1397] for k in range(2, len(u), 1397)]
+                            for k, p in enumerate(parts):
+                                fu = t | (0x80 if not k else 0) | (0x40 if k == len(parts) - 1 else 0)
+                                packet(bytes([u[0] & 0x81 | 49 << 1, u[1], fu]) + p, last and k == len(parts) - 1)
+                        if last: stamp += 3600; time.sleep(1 / 25)
+                        if go.is_set(): return
+            except OSError: pass                         # a live picture: on and on
+
         def pictures():
             seq, stamp = 65500, 0                       # the number goes over its end soon
             def packet(p, last):
@@ -179,11 +207,12 @@ class Camera:
                 if what == "DESCRIBE":
                     if not self.entered and self.style != "numbered": s.sendall(b"RTSP/1.0 503 Service Unavailable\r\nCSeq: %s\r\n\r\n" % n.encode()); continue
                     body = "v=0\r\nm=audio 0 RTP/AVP 97\r\na=control:trackID=1\r\nm=video 0 RTP/AVP 98\r\na=rtpmap:98 %s/90000\r\n" % self.codec
-                    if sets[0]: body += "a=fmtp:98 packetization-mode=1;sprop-parameter-sets=%s\r\n" % ",".join(base64.b64encode(x).decode() for x in sets)
+                    if hevc: body += "a=fmtp:98 %s\r\n" % ";".join("sprop-%s=%s" % (k, base64.b64encode(x).decode()) for k, x in zip(("vps", "sps", "pps"), sets))
+                    elif sets[0]: body += "a=fmtp:98 packetization-mode=1;sprop-parameter-sets=%s\r\n" % ",".join(base64.b64encode(x).decode() for x in sets)
                     body += "a=control:trackID=0\r\n"; more = "Content-Type: application/sdp\r\nContent-Length: %d\r\n" % len(body)
                 elif what == "SETUP": more = "Transport: RTP/AVP/TCP;unicast;interleaved=0-1\r\nSession: 1234;timeout=60\r\n"
                 with lock: s.sendall(("RTSP/1.0 200 OK\r\nCSeq: %s\r\n%s\r\n%s" % (n, more, body)).encode())
-                if what == "PLAY": threading.Thread(target=pictures, daemon=True).start()
+                if what == "PLAY": threading.Thread(target=pictures_hevc if hevc else pictures, daemon=True).start()
 
 
 if __name__ == "__main__":

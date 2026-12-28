@@ -16,7 +16,7 @@ Item {
     property string files: "[]"                   // cam_files: [path, "20261228101500", kB, photo, rear], the newest first
     property string logs: ""                      // the last lines of the log (log_recent in core/log.c)
     property bool showLog: false
-    property string appVersion: "0.1.11"
+    property string appVersion: "0.2.0"
     signal fullScreenAsked()
     signal command(int what, int value)           // DO_... in core/cam.h; 20 and 21: the picture's place
 
@@ -84,8 +84,8 @@ Item {
             Row {
                 visible: !plane.watching && plane.state_ !== 0
                 anchors.horizontalCenter: parent.horizontalCenter; y: 170; spacing: 24
-                Btn { objectName: "tileLive"; visible: !plane.cam.dr2; width: 280; height: 110; on: true; text: "ライブ"; onTapped: plane.live(plane.cam.lens || 0) }
-                Btn { width: 280; height: 110; on: !!plane.cam.dr2; text: "録画を見る"; onTapped: plane.fullScreenAsked() }
+                Btn { objectName: "tileLive"; width: 280; height: 110; on: true; text: "ライブ"; onTapped: plane.live(plane.cam.lens || 0) }
+                Btn { width: 280; height: 110; text: "録画を見る"; onTapped: plane.fullScreenAsked() }
             }
         }
 
@@ -112,7 +112,7 @@ Item {
             visible: plane.full && plane.state_ !== 0 && !plane.watching && !plane.typing
             anchors.fill: parent
             Text { renderType: Text.NativeRendering; x: 24; y: 24; width: 400; elide: Text.ElideRight; color: "#ffffff"; font.pixelSize: 34; text: (plane.cam.model || "ドラレコ") + (plane.cam.rec === "recording" ? "  ● 録画中" : "") }
-            Btn { objectName: "live"; visible: !plane.cam.dr2; x: parent.width - width - 20; y: 12; width: 220; on: true; text: "ライブ"; onTapped: plane.live(plane.cam.lens || 0) }
+            Btn { objectName: "live"; x: parent.width - width - 20; y: 12; width: 220; on: true; text: "ライブ"; onTapped: plane.live(plane.cam.lens || 0) }
             Row {
                 x: 20; y: 104; spacing: 9
                 Repeater {

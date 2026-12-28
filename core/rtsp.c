@@ -1,12 +1,15 @@
 #include "rtsp.h"
 #include "es.h"
 #include "http.h"
+#include "live.h"
 #include "video.h"
 
 char rtsp_codec[16];
 volatile int rtsp_playing;
 volatile u32 rtsp_stamp;
 int rtsp_kind = ES_LIVE;
+int rtsp_hevc_ok;
+static int hevc;                                       /* this stream is H.265: it goes to live.c */
 static int sock, cseq, state;                          /* state: the last answer's status */
 static u8 in[65536 + 16]; static u32 have;
 static char head[1500], body[4096], session[80], base[300], control[300];
@@ -33,6 +36,36 @@ static void value(const char *t, const char *name, char *out, int cap)      /* a
   out[n] = 0;
 }
 
+/* a unit that comes in pieces: room for n more bytes; 0: none */
+static int part_more(u32 n)
+{
+  if (part_n + n + 1 <= part_room) return 1;
+  u32 more = (part_n + n) * 2 + 65536;
+  u8 *b = more < 8u << 20 ? pl_alloc(more) : 0;
+  if (!b) return 0;
+  if (part_n) memcpy(b, part, part_n);
+  if (part) pl_free(part);
+  part = b; part_room = more;
+  return 1;
+}
+
+/* ---- RTP: H.265 as in RFC 7798, without DONL (the DR2 sends none): single units, 48 several in one, 49 one in pieces ---- */
+static void rtp_hevc(const u8 *p, u32 n)
+{
+  int type = p[0] >> 1 & 63;
+  if (type == 48) { for (u32 i = 2; i + 2 < n; ) { u32 k = (u32)(p[i] << 8 | p[i + 1]); i += 2; if (k > n - i) break; live_nal(p + i, k); i += k; } }
+  else if (type == 49 && n > 3) {
+    if (p[2] & 0x80) { part_n = 0; part_ok = 1; }
+    if (part_ok && !part_more(n)) part_ok = 0;
+    if (part_ok) {
+      if (!part_n) { part[0] = (u8)((p[0] & 0x81) | (p[2] & 63) << 1); part[1] = p[1]; part_n = 2; }
+      memcpy(part + part_n, p + 3, n - 3); part_n += n - 3;
+      if (p[2] & 0x40) { live_nal(part, part_n); part_ok = 0; }
+    }
+  }
+  else if (type < 48) live_nal(p, n);
+}
+
 /* ---- RTP: H.264 as in RFC 6184 ---- */
 static void rtp(const u8 *p, u32 n)
 {
@@ -47,16 +80,13 @@ static void rtp(const u8 *p, u32 n)
   if (seq_known && q != (u16)(seq + 1)) { LOGD("[rtsp] a gap: on to the next whole picture"); part_ok = 0; es_jump(); }
   seq = q; seq_known = 1;
   p += at; n -= at;
+  if (hevc) { rtp_hevc(p, n); if (last) live_end(); return; }
   int type = p[0] & 31;
   if (type < 24) es_unit(p, n);
   else if (type == 24) for (u32 i = 1; i + 2 < n; ) { u32 k = (u32)(p[i] << 8 | p[i + 1]); i += 2; if (k > n - i) break; es_unit(p + i, k); i += k; }
   else if (type == 28 && n > 2) {
     if (p[1] & 0x80) { part_n = 0; part_ok = 1; }
-    if (part_ok && part_n + n + 1 > part_room) {
-      u32 more = (part_n + n) * 2 + 65536;
-      u8 *b = more < 8u << 20 ? pl_alloc(more) : 0;
-      if (b) { if (part_n) memcpy(b, part, part_n); if (part) pl_free(part); part = b; part_room = more; } else part_ok = 0;
-    }
+    if (part_ok && !part_more(n)) part_ok = 0;
     if (part_ok) {
       if (!part_n) part[part_n++] = (u8)((p[0] & 0xE0) | (p[1] & 31));
       memcpy(part + part_n, p + 2, n - 2); part_n += n - 2;
@@ -151,6 +181,25 @@ static int describe(void)                              /* the picture's part of 
   if (!o) fmt(rtsp_codec, sizeof rtsp_codec, payload == 26 ? "JPEG" : "unknown");
   LOG("[rtsp] the camera offers %s, payload %d", rtsp_codec, payload);
   value(v, "a=control:", control, sizeof control);
+  hevc = 0;
+  if (rtsp_hevc_ok && (find(rtsp_codec, "H265") || find(rtsp_codec, "HEVC"))) {      /* the parameter sets of the SDP go first */
+    static const char *const SETS[] = { "sprop-vps=", "sprop-sps=", "sprop-pps=" };
+    hevc = 1;
+    for (int k = 0; k < 3; k++) {
+      u8 u[256];
+      u32 un = 0, acc = 0, bits = 0;
+      if (!(p = find(v, SETS[k]))) continue;
+      for (p += strlen(SETS[k]); ; p++) {
+        int s6 = sextet(*p);
+        if (s6 >= 0) { acc = acc << 6 | (u32)s6; bits += 6; if (bits >= 8 && un < sizeof u) { bits -= 8; u[un++] = (u8)(acc >> bits); } continue; }
+        if (*p == '=') continue;
+        if (un) live_nal(u, un);
+        un = acc = bits = 0;
+        if (*p != ',') break;
+      }
+    }
+    return 0;
+  }
   if (!find(rtsp_codec, "H264")) return RTSP_CODEC;
   if ((p = find(v, "sprop-parameter-sets="))) {
     u8 u[256];

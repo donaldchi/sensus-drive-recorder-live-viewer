@@ -604,7 +604,7 @@ def dr2():
     """Volvo's DR2: found on port 7878, listed, a recording plays over RTSP, and the camera is left in its usual mode"""
     import fakedr2
     Net.AT, Net.DR2 = "192.168.42.1", True
-    d = fakedr2.Dr2(clips.make() + "/live.h264", 30000 + 100 * STORIES.index(STORY))
+    d = fakedr2.Dr2(clips.make() + "/live.h264", 30000 + 100 * STORIES.index(STORY), live=clips.TO + "/live.hevc")
     start()
     check("found and listed", until(state(1), 9000) and until(lambda: len(names_()) == 4, 3000) and status()["dr2"] == 1 and status()["model"] == "DR2-F", (status(), names_(), the_log()[-1500:]))
     check("it said where it is", ("261", "192.168.42.6") in [(str(i), p) for i, p in d.asked], d.asked)
@@ -613,6 +613,10 @@ def dr2():
     check("on to its end", until(state(5), 25000), (status(), the_log()[-1500:]))
     check("whole pictures reach the decoder", fits("live.h264"), len(Decoder.given))
     press(4, 0); check("back in the usual mode after the recording", until(state(1), 3000) and d.mode == "main", d.asked[-6:])
+    drawn.clear(); press(2, 0)
+    check("live: H.265, decoded on the processor and drawn", until(state(3), 30000) and until(lambda: drawn.get("n", 0) > 10, 40000), (status(), drawn.get("n"), the_log()[-1500:]))
+    check("in its own size", "pictures of 640x360, decoded on the processor" in the_log() and drawn.get(0x1909, (640, 360))[:2] == (640, 360), re.findall(r".*live.*", the_log())[:3])
+    press(4, 0); check("live stopped: the camera sends no more", until(state(1), 5000) and not d.rtsp_on, d.asked[-6:])
     check("nothing else was sent", not d.bad, d.bad)
     check("no error in the log", "ERROR" not in the_log(), re.findall(r".*ERROR.*", the_log()))
     d.close()

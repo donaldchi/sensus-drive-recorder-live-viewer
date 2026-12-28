@@ -244,9 +244,12 @@ def dr2_hidden():
     s, _, _, _, d = go_dr2("dr2_hidden", (0, 0, 2000), (CLIP, 0, 1500), (SHOWN, 0, 2500))
     assert s[1]["state"] == IS_CLIP and d.mode == "main" and ids(d)[-1] == 258, d.asked
 def dr2_live():
-    s, _, _, _, d = go_dr2("dr2_live", (0, 0, 2000), (LIVE, 1, 2500))
-    assert s[1]["state"] == FAILED and "H265" in s[1]["note"] and not d.rtsp_on and d.preview == "front", (s, d.asked)
-    assert (2049, "preview_rear") in d.asked and (2049, "rtsp;off") in d.asked, d.asked
+    """the live picture is H.265: its units reach live.c whole, and are those that were sent; back to the front lens afterwards"""
+    s, _, out, log, d = go_dr2("dr2_live", (0, 0, 2000), (LIVE, 1, 4000), (STOP, 0, 800), live=clips.TO + "/live.hevc")
+    a, b = frames(clips.TO + "/live.hevc"), frames(out)
+    assert s[1]["state"] == IS_LIVE and s[2]["state"] == READY and not d.rtsp_on and d.preview == "front", (s, d.asked)
+    assert (2049, "preview_rear") in d.asked and (2049, "rtsp;off") in d.asked and (2050, "liveview") in d.asked, d.asked
+    assert len(b) > 60 and b == a[:len(b)], (len(a), len(b))
 
 
 STORIES = [lists, ts, ts_slices, mp4, mp4_front, mounted, no_range, breaks, breaks_mp4, extras, jump_ts, jump_mp4, cannot, live, numbered, numbered_mp4, numbered_live, hasty, hasty_away, stalled, live_h265, hidden, nobody, typed, dr2_list, dr2_play, dr2_bursty, dr2_play_sub, dr2_alive, dr2_lost, dr2_gone, dr2_nat, dr2_ls, dr2_nat_next, dr2_hidden, dr2_live]

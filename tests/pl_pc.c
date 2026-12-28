@@ -14,6 +14,8 @@
 #include "../core/pl.h"
 #include "../core/cam.h"
 #include "../core/video.h"
+#include "../core/live.h"
+#include "../core/es.h"
 
 static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
 u32 pl_ticks(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (u32)(t.tv_sec * 1000 + t.tv_nsec / 1000000); }
@@ -60,6 +62,12 @@ static int on, held;
 void video_start(int w, int h, int x, int y, int cw, int ch) { on = 1; fprintf(stderr, "decoder: %dx%d from %d,%d %dx%d\n", w, h, x, y, cw, ch); }
 void video_stop(void) { on = 0; }
 int video_room(void) { return 24 - held; }
+volatile u32 live_pictures;
+static int live_on, live_any;
+int live_start(void) { live_on = 1; live_any = 0; live_pictures = 0; fprintf(stderr, "live: started\n"); return 1; }
+void live_nal(const u8 *p, u32 n) { static const u8 code[4] = { 0, 0, 0, 1 }; if (!live_on) return; fwrite(code, 1, 4, out); fwrite(p, 1, n, out); live_any = 1; }
+void live_end(void) { if (live_on && live_any) { live_any = 0; live_pictures++; es_given++; fprintf(stderr, "picture %u\n", pl_ticks()); } }
+void live_stop(void) { live_on = 0; }
 void video_push(const u8 *p, u32 n, u32 ts, int config) { (void)ts; if (!on) fprintf(stderr, "ERROR a picture without a start\n"); fwrite(p, 1, n, out); if (!config) fprintf(stderr, "picture %u\n", pl_ticks()); }
 
 int main(int argc, char **argv)

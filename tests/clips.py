@@ -17,6 +17,7 @@ CLIPS = {
     "loop/20261228_100300_F.mp4": ("640x360", 3, ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none", "-tag:v", "hvc1", "-an"]),
     "loop/20261228_100000_F.avi": ("640x360", 2, ["-c:v", "mjpeg", "-an"]),
     "live.h264": ("640x360", 8, [*x264(["-b:v", "3M"]), "-an", "-bsf:v", "h264_mp4toannexb"]),
+    "live.hevc": ("640x360", 6, ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none:bframes=0:keyint=25", "-an", "-f", "hevc"]),
 }
 
 

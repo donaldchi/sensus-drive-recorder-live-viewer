@@ -26,6 +26,10 @@ void video_start(int width, int height, int crop_x, int crop_y, int crop_w, int 
 void video_push(const u8 *p, u32 n, u32 ts, int config);
 int video_room(void);                                  /* how many more video_push takes now */
 void video_stop(void);                                 /* the picture goes too */
+/* pictures that the processor decodes (H.265, core/live.c) go into the same store, for the screen */
+void video_soft_start(int w, int h);
+void video_soft(const u8 *y, const u8 *u, const u8 *v, int y_row, int uv_row, int w, int h);
+void video_soft_stop(void);
 /* the newest picture: planes of w x h bytes and w/2 x h/2 pairs; 0: none. Drawing thread only; it stays valid until the next call */
 const u8 *video_take(const u8 **uv, int *w, int *h, int *fresh);
 void video_drawn(void);

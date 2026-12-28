@@ -18,7 +18,9 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "ihu"))
+sys.path.insert(0, os.path.join(HERE, "ihu", "hevc"))
 import manifest  # noqa: E402
+import sources as hevc  # noqa: E402
 import toolchain  # noqa: E402
 
 SDK, OUT = os.path.join(HERE, "ihu", "openihu"), os.path.join(HERE, "build")
@@ -41,7 +43,7 @@ def program(conf):
     tc = toolchain.Ihu(SDK, OUT)
     tc.imports("coredll", [os.path.join(SDK, "spec", "coredll.spec"), os.path.join(HERE, "core", "coredll_more.spec")])
     tc.cxx_imports("qt", os.path.join(HERE, "view", "qt.imports"))
-    flags = tc.cflags + ["-Wall", "-Wextra", "-Wframe-larger-than=3900", "-I" + os.path.join(HERE, "ihu", "libc"), "-I" + os.path.join(HERE, "core"), "-ffile-prefix-map=%s=." % HERE,
+    flags = tc.cflags + ["-Wall", "-Wextra", "-Wframe-larger-than=3900", "-I" + os.path.join(HERE, "ihu", "libc"), "-I" + os.path.join(HERE, "core"), "-I" + hevc.HERE, "-ffile-prefix-map=%s=." % HERE,
                          '-DAPP_VERSION="%s"' % conf["VersionName"], '-DAPP_NAME="%s"' % conf["ApplicationName"]]
     objdir = os.path.join(OUT, "obj")
     shutil.rmtree(objdir, ignore_errors=True)
@@ -51,7 +53,19 @@ def program(conf):
         name = os.path.basename(src)
         cmd = tc.cxx + flags + tc.cxxflags if src.endswith("pp") else tc.cc + flags + (["-mfpu=neon"] if name == "convert.c" else [])      # it alone uses the vector unit
         jobs.append((cmd, src, os.path.join(objdir, name + ".o")))
-    return tc.link(conf["ViewProcess"], compile_all(jobs), ["coredll", "qt"])
+    objs = compile_all(jobs)
+    # FFmpeg's HEVC decoder for the DR2's live picture (ihu/hevc): kept between builds, made again when a file of it changes
+    ffdir = os.path.join(OUT, "ffmpeg")
+    os.makedirs(ffdir, exist_ok=True)
+    ff = tc.cc + tc.cflags + ["-mfpu=neon", "-ffile-prefix-map=%s=." % HERE] + hevc.FLAGS + hevc.include()
+    newest = max(os.path.getmtime(f) for f in glob.glob(hevc.HERE + "/**/*.h", recursive=True) + [os.path.join(hevc.HERE, "sources.py")])
+    ffjobs, ffobjs = [], []
+    for src in hevc.sources(True):
+        o = os.path.join(ffdir, hevc.object_name(src))
+        ffobjs.append(o)
+        if not os.path.isfile(o) or os.path.getmtime(o) < max(newest, os.path.getmtime(src)): ffjobs.append((ff + hevc.extra(src), src, o))
+    if ffjobs: print("FFmpeg: %d files" % len(ffjobs)); compile_all(ffjobs)
+    return tc.link(conf["ViewProcess"], objs + ffobjs, ["coredll", "qt"])
 
 
 def icon(picture, side, share):
@@ -71,7 +85,8 @@ def package(conf):
         icon(picture, side, share).save(os.path.join(pkg, name + ".png"))
     shutil.copy(exe, pkg)
     os.makedirs(os.path.join(pkg, "licenses"))
-    for source, name in ((os.path.join(HERE, "LICENSE"), "GPL-2.0.txt"), (os.path.join(SDK, "LICENSE"), "openihu.txt"), (os.path.join(HERE, "NOTICE.txt"), "NOTICE.txt")):
+    for source, name in ((os.path.join(HERE, "LICENSE"), "GPL-2.0.txt"), (os.path.join(SDK, "LICENSE"), "openihu.txt"), (os.path.join(HERE, "NOTICE.txt"), "NOTICE.txt"),
+                         (os.path.join(HERE, "third_party", "ffmpeg", "COPYING.LGPLv2.1"), "FFmpeg-LGPL-2.1.txt")):
         shutil.copy(source, os.path.join(pkg, "licenses", name))
     manifest.write_manifest(conf, os.path.join(pkg, "ManifestFile.ini"))
     print("package folder %s (%d kB)" % (pkg, sum(os.path.getsize(f) for f in glob.glob(pkg + "/**/*.*", recursive=True)) // 1024))
