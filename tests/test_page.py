@@ -46,7 +46,8 @@ def picture(name):
     if root.property("video") and STATUS["state"] != 6:                         # screen.c draws it there
         x, y, w, h = map(int, root.property("box").split()); ph = min(h, w * 9 // 16); pw = ph * 16 // 9; p = QPainter(im); p.fillRect(x + (w - pw) // 2, y + (h - ph) // 2, pw, ph, QColor("#46606e"))
         x, y, w, h = map(int, root.property("pipBox").split())
-        if w: p.fillRect(x, y, w, h, QColor("#5a4a3a"))
+        ph = min(h, w * 9 // 16); pw = ph * 16 // 9
+        if w: p.fillRect(x + (w - pw) // 2, y + (h - ph) // 2, pw, ph, QColor("#5a4a3a"))
         p.end()
     im.save("%s/docs/%s.png" % (ROOT, name))
 
@@ -80,15 +81,15 @@ assert tap("live") == [(2, 0)]
 status(state=3); picture("live")
 assert tap("rear") == [(2, 1)]
 status(lens=1, still=0); picture("live_pip")                                    # the front as it was, small: a tap makes it large
-assert root.property("pipBox") == "486 573 256 144", root.property("pipBox")
+assert root.property("pipBox") == "10 447 748 357" and root.property("box") == "10 56 748 357", (root.property("pipBox"), root.property("box"))      # one above the other
 assert tap("pip") == [(2, 0)]
 status(lens=0, still=-1)
-tap("back"); status(state=1, numbered=1); QTest.qWait(80); assert tap(text="写真") == [(7, 3)]; assert tap(text="走行") == [(7, 0)]
+tap("liveBack"); status(state=1, numbered=1); QTest.qWait(80); assert tap(text="写真") == [(7, 3)]; assert tap(text="走行") == [(7, 0)]
 status(numbered=0); tap("live"); status(state=3)
 place(3); assert root.property("box") == "8 499 748 397", root.property("box")
 picture("tile_live")
 asked.clear(); QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, QPoint(300, 700)); app.processEvents(); assert "full" in asked, asked
-place(4); tap("back"); status(state=1); place(3); picture("tile")
+place(4); tap("liveBack"); status(state=1); place(3); picture("tile")
 assert tap("tileLive") == [(2, 0)]
 status(state=0, note="The camera is gone."); assert root.property("watching") == 0
 asked.clear(); root.setProperty("layoutState", 2); app.processEvents(); assert (10, 0) in asked
@@ -100,7 +101,7 @@ for k in range(8):
 place(4); status(state=1, dr2=1, model="DR2-F", rec="recording", ip="192.168.42.1", folder=0, more=0, numbered=0, note="", lens=0, still=-1)
 root.setProperty("files", json.dumps(DR2F)); root.setProperty("watching", 0); app.processEvents(); picture("dr2_list")
 tap("live"); status(state=3, lens=0, still=1); picture("dr2_live")
-tap("back"); status(state=1, still=-1); tap(text="21:43:00"); status(state=4, begun=1, pos=12, len=0, rec="stopped"); picture("dr2_recording")
+tap("liveBack"); status(state=1, still=-1); tap(text="21:43:00"); status(state=4, begun=1, pos=12, len=0, rec="stopped"); picture("dr2_recording")
 tap("back"); status(state=1, rec="recording"); place(3); picture("dr2_tile")
 bad = [s for s in said if "Injection of parameters" not in s and "getthumbnail" not in s and "Connection refused" not in s and "font" not in s.lower() and "propagateSizeHints" not in s]
 assert not bad, bad

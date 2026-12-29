@@ -20,7 +20,7 @@ Item {
     property bool showLog: false
     onShowLogChanged: command(24, showLog ? 1 : 0)
     property int pos: 0                           // the place in the recording, in s (on its own: see view/shell.cpp)
-    property string appVersion: "0.2.4"
+    property string appVersion: "0.2.5"
     signal fullScreenAsked()
     signal command(int what, int value)           // DO_... in core/cam.h; 20 to 23: where pictures go
 
@@ -75,17 +75,23 @@ Item {
     }
 
     // where the pictures go
+    // live in full view: two pictures one above the other, the lens that is live above and the other one below as it was last seen, with a
+    // line between them that says which is which, and the buttons at the bottom. Nothing of Qt's can be over a picture: screen.c draws over it
+    property bool liveFull: full && watching === 1
+    property int capH: 34
+    property int rowH: 84
+    property int liveH: Math.floor((safeHeight - capH - rowH - 24) / 2)
     property int boxX: safeX
-    property int boxY: full ? safeY + 76 : freeY
-    property int boxW: video ? safeWidth : 0
-    property int boxH: full ? 421 : safeHeight - (freeY - safeY)
+    property int boxY: full ? (liveFull ? safeY : safeY + 76) : freeY
+    property int boxW: video && !showLog ? safeWidth : 0     // the log is under the picture otherwise
+    property int boxH: full ? (liveFull ? liveH : 421) : safeHeight - (freeY - safeY)
     property string box: boxX + " " + boxY + " " + boxW + " " + boxH
     onBoxChanged: { command(20, boxX << 16 | boxY); command(21, boxW << 16 | boxH) }
-    property bool pip: full && watching === 1 && cam.still >= 0 && cam.lenses > 1
-    property int pipX: safeX + safeWidth - 16 - 256
-    property int pipY: boxY + boxH + 20
-    property string pipBox: pip ? pipX + " " + pipY + " 256 144" : "0 0 0 0"
-    onPipBoxChanged: { command(22, pip ? pipX << 16 | pipY : 0); command(23, pip ? 256 << 16 | 144 : 0) }
+    property bool pip: liveFull && cam.still >= 0 && cam.lenses > 1 && !showLog
+    property int pipX: safeX
+    property int pipY: safeY + liveH + capH
+    property string pipBox: pip ? pipX + " " + pipY + " " + safeWidth + " " + liveH : "0 0 0 0"
+    onPipBoxChanged: { command(22, pip ? pipX << 16 | pipY : 0); command(23, pip ? safeWidth << 16 | liveH : 0) }
 
     Rectangle {
         id: app
@@ -226,8 +232,9 @@ Item {
             objectName: "watch"
             visible: plane.full && plane.watching > 0
             anchors.fill: parent
-            Btn { objectName: "back"; x: 12; y: 8; width: 130; height: 60; size: 24; text: "戻る"; onTapped: plane.close() }
+            Btn { objectName: "back"; visible: !plane.liveFull; x: 12; y: 8; width: 130; height: 60; size: 24; text: "戻る"; onTapped: plane.close() }
             Row {
+                visible: !plane.liveFull
                 x: 160; y: 22; spacing: 10
                 Rectangle { visible: plane.watching === 1; width: 14; height: 14; radius: 7; y: 8; color: plane.red }
                 Text { renderType: Text.NativeRendering;
@@ -237,7 +244,7 @@ Item {
                 }
             }
             Rectangle {
-                y: 76; width: parent.width; height: 421; color: "#000000"
+                y: plane.liveFull ? 0 : 76; width: parent.width; height: plane.liveFull ? plane.liveH : 421; color: "#000000"
                 Image {
                     property bool other: false           // some cameras name a file as it is in them, and give it out from the card on
                     property string path: plane.watching === 3 && plane.item ? plane.item[0] : ""
@@ -252,28 +259,31 @@ Item {
                     text: plane.watching === 3 ? "" : plane.state_ === 6 ? plane.cam.note : plane.state_ === 2 || (plane.state_ === 4 && !plane.cam.begun) ? "お待ちください" : ""
                 }
             }
-            // live: which lens is large, and the other one small, as it was last seen (screen.c draws it at pipX, pipY)
+            // live: the lens that is live above (the picture box), the other one below as it was last seen (screen.c draws it at pipX, pipY)
             Item {
                 visible: plane.watching === 1
-                y: 76 + 421; width: parent.width; height: parent.height - y
-                Column {
-                    x: 20; y: 24; spacing: 14
-                    Text { renderType: Text.NativeRendering; visible: plane.cam.lenses > 1; color: plane.quiet; font.pixelSize: 21; text: "大きく映すカメラ" }
-                    Row {
-                        spacing: 12
-                        Btn { visible: plane.cam.lenses > 1; width: 200; height: 84; on: !plane.cam.lens; text: "フロント"; onTapped: plane.live(0) }
-                        Btn { objectName: "rear"; visible: plane.cam.lenses > 1; width: 200; height: 84; on: plane.cam.lens === 1; text: "リア"; onTapped: plane.live(1) }
-                    }
-                    Btn { visible: plane.state_ === 6; width: 220; height: 84; text: "もう一度"; onTapped: plane.live(plane.cam.lens) }
+                anchors.fill: parent
+                Row {
+                    x: 16; y: plane.liveH; height: plane.capH; spacing: 10
+                    Rectangle { width: 14; height: 14; radius: 7; y: (plane.capH - 14) / 2; color: plane.red }
+                    Text { renderType: Text.NativeRendering; objectName: "liveTitle"; height: plane.capH; verticalAlignment: Text.AlignVCenter; color: plane.ink; font.pixelSize: 22; font.bold: true
+                        text: "▲ ライブ " + (plane.cam.lens ? "リア" : "フロント") }
+                    Text { renderType: Text.NativeRendering; height: plane.capH; verticalAlignment: Text.AlignVCenter; color: plane.quiet; font.pixelSize: 20
+                        visible: plane.cam.lenses > 1
+                        text: plane.cam.still >= 0 ? "   ▼ " + (plane.cam.still ? "リア" : "フロント") + "（最後の画面・タップで入れ替え）" : plane.state_ === 6 ? "" : "   ▼ もう一方のカメラを準備中" }
                 }
                 Rectangle {
                     objectName: "pip"
-                    visible: plane.pip
-                    x: plane.pipX - plane.safeX - 3; y: 20 - 3; width: 256 + 6; height: 144 + 6; radius: 6; color: "transparent"; border.width: 2; border.color: plane.line
-                    MouseArea { anchors.fill: parent; onClicked: plane.live(plane.cam.still) }
+                    x: 0; y: plane.liveH + plane.capH; width: parent.width; height: plane.liveH; color: "transparent"
+                    MouseArea { anchors.fill: parent; enabled: plane.pip; onClicked: plane.live(plane.cam.still) }
+                    Btn { visible: plane.state_ === 6; anchors.centerIn: parent; width: 220; height: 84; text: "もう一度"; onTapped: plane.live(plane.cam.lens) }
                 }
-                Text { renderType: Text.NativeRendering; visible: plane.pip; x: plane.pipX - plane.safeX; y: 20 + 144 + 12; width: 256; horizontalAlignment: Text.AlignHCenter; color: plane.quiet; font.pixelSize: 19
-                    text: (plane.cam.still ? "リア" : "フロント") + "（最後に見た画面）\nタップで大きく" }
+                Row {
+                    x: 12; y: parent.height - plane.rowH - 8; spacing: 12
+                    Btn { objectName: "liveBack"; width: 130; height: plane.rowH; text: "戻る"; onTapped: plane.close() }
+                    Btn { visible: plane.cam.lenses > 1; width: 190; height: plane.rowH; on: !plane.cam.lens; text: "フロント"; onTapped: plane.live(0) }
+                    Btn { objectName: "rear"; visible: plane.cam.lenses > 1; width: 190; height: plane.rowH; on: plane.cam.lens === 1; text: "リア"; onTapped: plane.live(1) }
+                }
             }
             // a recording: where it is, and on to others
             Text {
@@ -310,10 +320,10 @@ Item {
         }
 
         // ---- the last lines of the log, over everything: to see what happened without a USB stick ----
-        Btn { objectName: "logButton"; visible: plane.full; x: app.width - width - 12; y: 14; width: 96; height: 48; size: 20; text: plane.showLog ? "×" : "ログ"; onTapped: plane.showLog = !plane.showLog }
+        Btn { objectName: "logButton"; visible: plane.full; x: app.width - width - 12; y: plane.liveFull ? app.height - plane.rowH - 8 : 14; width: 96; height: plane.liveFull ? plane.rowH : 48; size: 20; text: plane.showLog ? "×" : "ログ"; onTapped: plane.showLog = !plane.showLog }
         Rectangle {
             visible: plane.full && plane.showLog
-            x: 8; y: 8; width: app.width - 16; height: app.height - 76; color: "#e6000000"
+            x: 8; y: 8; width: app.width - 16; height: app.height - (plane.liveFull ? plane.rowH + 24 : 76); color: "#e6000000"
             Text { renderType: Text.NativeRendering; x: 8; y: 8; width: parent.width - 16; height: parent.height - 16; clip: true; wrapMode: Text.WrapAnywhere; color: "#d0ffd0"; font.pixelSize: 15; font.family: "Courier"; text: "DR2 Viewer " + plane.appVersion + "\n" + plane.logs; verticalAlignment: Text.AlignBottom }
         }
     }
